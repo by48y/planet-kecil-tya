@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="Planet Kecil Tya — Rawat planet bulat 3D yang hidup di luar angkasa dan ngobrol langsung dengan sahabat AI imut bernama Tya."
+    />
+    <title>Planet Kecil Tya — Dunia Mini 3D & Sahabat AI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='34' r='22' fill='%238ee3b8'/%3E%3Ccircle cx='24' cy='28' r='6' fill='%23ff8fb1'/%3E%3Ccircle cx='42' cy='22' r='4' fill='%23ffd479'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <!-- Fullscreen 3D WebGL Canvas -->
+    <div id="canvas-container" aria-label="Dunia 3D Planet Kecil Tya"></div>
+
+    <!-- Non-intrusive HUD Overlay -->
+    <div id="hud-root">
+      <!-- Top Bar: Planet Identity + Atmosphere & Travel Controls -->
+      <header class="top-bar">
+        <div class="glass-pill planet-badge hud-animate-in" role="status" aria-live="polite">
+          <div class="planet-title-row">
+            <span id="planet-dot" class="planet-dot"></span>
+            <div>
+              <h1 id="planet-name" class="planet-name">Taman Mekar</h1>
+              <p id="planet-meta" class="planet-meta">Siang · Cerah</p>
+            </div>
+          </div>
+          <div class="planet-stats" aria-label="Statistik Planet">
+            <span class="stat-pill" title="Bunga di planet">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="#ffd479"/><circle cx="12" cy="5.5" r="3.2" fill="#ff8fb1"/><circle cx="17.8" cy="8.8" r="3.2" fill="#ff8fb1"/><circle cx="17.8" cy="15.2" r="3.2" fill="#ff8fb1"/><circle cx="12" cy="18.5" r="3.2" fill="#ff8fb1"/><circle cx="6.2" cy="15.2" r="3.2" fill="#ff8fb1"/><circle cx="6.2" cy="8.8" r="3.2" fill="#ff8fb1"/></svg>
+              <span id="stat-flowers">24</span>
+            </span>
+            <span class="stat-pill" title="Pohon di planet">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3C8.5 3 6 5.8 6 9c0 1.4.5 2.7 1.3 3.7C6.5 13.5 6 14.6 6 15.8 6 18.1 7.9 20 10.2 20h3.6c2.3 0 4.2-1.9 4.2-4.2 0-1.2-.5-2.3-1.3-3.1.8-1 1.3-2.3 1.3-3.7 0-3.2-2.5-6-6-6z" fill="#7ee0b5"/><rect x="10.8" y="18" width="2.4" height="4" rx="1" fill="#b07d56"/></svg>
+              <span id="stat-trees">11</span>
+            </span>
+            <span class="stat-pill" title="Kebahagiaan Tya">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.7-7.5-10.2C4.5 7.4 6.8 5 9.6 5c1.6 0 3 .8 3.9 2 .9-1.2 2.3-2 3.9-2 2.8 0 5.1 2.4 5.1 5.3 0 5.5-7.5 10.2-7.5 10.2z" transform="translate(-1.5,0)" fill="#ff8fb1"/></svg>
+              <span id="stat-heart">78%</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="top-controls hud-animate-in">
+          <button id="btn-time" type="button" class="glass-btn top-chip" aria-label="Ubah Waktu Planet" title="Ubah Waktu (Pagi / Siang / Senja / Malam)">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>
+            <span id="lbl-time">Siang</span>
+          </button>
+
+          <button id="btn-weather" type="button" class="glass-btn top-chip" aria-label="Ubah Cuaca Planet" title="Ubah Cuaca (Cerah / Berangin / Hujan / Salju)">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H7a4.5 4.5 0 0 1-.4-8.98A6 6 0 0 1 18.3 9.5a3.8 3.8 0 0 1-.8 9.5Z"/></svg>
+            <span id="lbl-weather">Cerah</span>
+          </button>
+
+          <button id="btn-planets-toggle" type="button" class="glass-btn top-chip accent-rocket" aria-expanded="false" aria-controls="planet-drawer" title="Terbang Pindah Planet">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>
+            <span>Pindah Planet</span>
+          </button>
+
+          <button id="btn-audio" type="button" class="glass-btn icon-only" aria-label="Suara Latar" aria-pressed="true" title="Nyalakan / Matikan Suara Lembut">
+            <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Collapsible Planet Orbit Selector -->
+      <nav id="planet-drawer" class="glass-pill planet-drawer" aria-label="Pilih Planet Tujuan" hidden>
+        <p class="drawer-caption">Pilih planet tujuan roket Tya:</p>
+        <div id="planet-list" class="planet-list"></div>
+      </nav>
+
+      <!-- Subtle Transient Feedback Toast -->
+      <div id="floating-toast" class="floating-toast" role="status" hidden></div>
+
+      <!-- 3D-Projected Floating Speech Bubble above Tya -->
+      <div id="tya-speech-bubble" class="tya-speech-bubble" role="status" aria-live="polite" hidden>
+        <p id="tya-speech-text"></p>
+      </div>
+
+      <!-- Optional Expandable Chat History Popover -->
+      <aside id="chat-history-drawer" class="glass-pill chat-history-drawer" aria-label="Riwayat Obrolan Tya" hidden>
+        <div class="history-header">
+          <span>Ingatan Obrolan Tya</span>
+          <button id="btn-close-history" type="button" class="history-close" aria-label="Tutup Riwayat">✕</button>
+        </div>
+        <div id="chat-history-list" class="chat-history-list"></div>
+      </aside>
+
+      <!-- Bottom Ergonomic Interaction & AI Chat Dock -->
+      <footer class="bottom-dock hud-animate-in">
+        <!-- Care Action Buttons -->
+        <div class="care-bar glass-pill" role="toolbar" aria-label="Merawat Planet dan Tya">
+          <button type="button" class="care-btn" data-care="flower" title="Tanam Bunga (atau ketuk 2x tanah planet)">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="10" r="2.5"/><path d="M12 4.5a2.8 2.8 0 0 1 2.5 4 2.8 2.8 0 0 1 0 3 2.8 2.8 0 0 1-5 0 2.8 2.8 0 0 1 0-3 2.8 2.8 0 0 1 2.5-4z"/><path d="M12 15.5V21"/><path d="M12 18.5c1.8-1.5 3.5-1.5 4.5-.5"/></svg>
+            <span>Bunga</span>
+          </button>
+
+          <button type="button" class="care-btn" data-care="tree" title="Tanam Pohon Baru">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 6.5 11h3.2L7.5 16h9l-2.2-5h3.2L12 3z"/><path d="M12 16v5"/></svg>
+            <span>Pohon</span>
+          </button>
+
+          <button type="button" class="care-btn" data-care="water" title="Siram Tanaman">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5s6 6.4 6 10.7a6 6 0 0 1-12 0c0-4.3 6-10.7 6-10.7z"/></svg>
+            <span>Siram</span>
+          </button>
+
+          <button type="button" class="care-btn" data-care="eat" title="Beri Kue Stroberi ke Tya">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h16v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/><path d="M4 14c0-2.5 2-4 4.5-4 .9 0 1.8.3 2.5.8.7-.5 1.6-.8 2.5-.8s1.8.3 2.5.8c.7-.5 1.6-.8 2.5-.8C20.5 10 20 12 20 14"/><circle cx="12" cy="6.5" r="2"/></svg>
+            <span>Makan</span>
+          </button>
+
+          <button type="button" class="care-btn" data-care="play" title="Ajak Tya Bermain">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.3 5.3L20 9.2l-4.2 3.9 1.1 5.7L12 16l-4.9 2.8 1.1-5.7L4 9.2l5.7-.9L12 3z"/></svg>
+            <span>Main</span>
+          </button>
+
+          <button type="button" class="care-btn is-rose" data-care="pet" title="Elus Kepala Tya (atau ketuk Tya langsung)">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12.6c0 4.8-7.5 8.9-7.5 8.9S4.5 17.4 4.5 12.6A4.4 4.4 0 0 1 9 8.2c1.4 0 2.5.7 3 1.7.5-1 1.6-1.7 3-1.7a4.4 4.4 0 0 1 4.5 4.4z"/></svg>
+            <span>Elus</span>
+          </button>
+        </div>
+
+        <!-- Quick Conversational / Command Chips -->
+        <div class="quick-chips" aria-label="Contoh Perintah Cepat">
+          <button type="button" class="prompt-chip" data-quick-prompt="Tya, kamu lagi apa?">Kamu lagi apa?</button>
+          <button type="button" class="prompt-chip" data-quick-prompt="Tya, tanam bunga di dekat kolam">Tanam bunga dekat kolam</button>
+          <button type="button" class="prompt-chip" data-quick-prompt="Pindah ke planet salju yuk">Ke planet salju</button>
+          <button type="button" class="prompt-chip" data-quick-prompt="Pindah ke planet kristal">Ke planet kristal</button>
+          <button type="button" class="prompt-chip" data-quick-prompt="Ubah suasana jadi malam">Suasana malam</button>
+        </div>
+
+        <!-- AI Chat Input Box -->
+        <form id="chat-form" class="chat-bar glass-pill" autocomplete="off">
+          <button id="btn-history" type="button" class="history-toggle" aria-label="Lihat Ingatan Percakapan" aria-expanded="false" title="Lihat Riwayat Obrolan">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </button>
+          <label for="chat-input" class="sr-only">Ketik obrolan atau perintah untuk Tya</label>
+          <input
+            id="chat-input"
+            type="text"
+            maxlength="160"
+            placeholder="Ngobrol atau perintah Tya... (mis: tanam bunga dekat kolam)"
+          />
+          <button type="submit" class="chat-send-btn" aria-label="Kirim pesan ke Tya">
+            <span>Kirim</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
+          </button>
+        </form>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
