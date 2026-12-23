@@ -38,15 +38,15 @@ function getIdealCameraDistance() {
   return 8.6; // Desktop widescreen
 }
 
-// Cozy 3/4 eye-level camera framing showcasing Tya's face & the pond together on load
-camera.position.set(-0.4, 1.85, getIdealCameraDistance());
+// Cozy diorama framing: whole planet centered & Tya standing upright facing the viewer!
+camera.position.set(-0.25, 3.25, getIdealCameraDistance());
 
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 0.18, 0);
+controls.target.set(0, 0.88, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.065;
 controls.enablePan = false;
-controls.minDistance = 4.6;
+controls.minDistance = 4.35;
 controls.maxDistance = 19.5;
 controls.rotateSpeed = 0.78;
 controls.zoomSpeed = 0.85;
@@ -195,8 +195,11 @@ function loadPlanetTheme(themeId, adoptDefaults = true) {
 
 function tyaSpeak(line, duration = 6.5) {
   if (!line) return;
-  tyaModel.triggerSpeakAnimation(Math.min(3.5, Math.max(1.4, line.length * 0.035)));
-  audio.playSfx('speak');
+  const speakSecs = Math.min(2.6, Math.max(1.1, line.length * 0.026));
+  tyaModel.triggerSpeakAnimation(speakSecs);
+  audio.playSpeechStream(line, (strength) => {
+    tyaModel.pulseSyllableMouth(strength);
+  });
   hud.showSpeech(line, duration);
 }
 
@@ -355,6 +358,10 @@ const hud = createHudController({
   onToggleAudio: () => audio.toggle(),
   onSendChat: (txt) => handleUserChat(txt),
 });
+
+// Unlock Web Audio cleanly on first user interaction anywhere on the page
+window.addEventListener('pointerdown', () => audio.unlock(), { passive: true });
+window.addEventListener('keydown', () => audio.unlock(), { passive: true });
 
 // Boot initial planet & warm greeting!
 loadPlanetTheme(currentThemeId, true);

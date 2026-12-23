@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import gsap from 'gsap';
 import { createRadialGlowTexture } from './textures.js';
 
 export const PLANET_RADIUS = 3.2;
 export const WATER_RADIUS = PLANET_RADIUS - 0.035;
-export const POND_CENTER_DIR = new THREE.Vector3(0.56, 0.42, 0.713).normalize();
+export const POND_CENTER_DIR = new THREE.Vector3(0.54, 0.67, 0.509).normalize();
 export const POND_RADIUS_ANGLE = 0.39;
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -102,7 +103,7 @@ export function createPlanetWorld(scene) {
 
   function canPlaceAt(dir, minAngle, allowNearWater = false) {
     if (isWaterDirection(dir, allowNearWater ? 0.006 : 0.026)) return false;
-    const spawnDir = new THREE.Vector3(-0.18, 0.34, 0.923).normalize();
+    const spawnDir = new THREE.Vector3(-0.10, 0.83, 0.548).normalize();
     if (dir.angleTo(spawnDir) < minAngle + 0.16) return false;
 
     for (const obs of obstacles) {
@@ -618,8 +619,12 @@ export function createPlanetWorld(scene) {
       atmosphereMesh.material.dispose();
     }
 
-    // 1. High-subdivision Smooth Spherical Terrain with 3D Seamless Watercolor Shader (ZERO UV seams!)
-    const geo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 28);
+    // 1. High-subdivision Velvet-Smooth Spherical Terrain (mergeVertices -> smooth shared normals!)
+    const rawGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 26);
+    rawGeo.deleteAttribute('uv');
+    rawGeo.deleteAttribute('normal');
+    const geo = BufferGeometryUtils.mergeVertices(rawGeo, 1e-4);
+    rawGeo.dispose();
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     const cGround = new THREE.Color(theme.groundBase);
@@ -766,7 +771,7 @@ export function createPlanetWorld(scene) {
     const seededRng = makeSeededRng(themeSeed);
 
     // 4. Cozy Garden Bench & Warm Lantern
-    const benchDir = new THREE.Vector3(-0.48, 0.48, 0.734).normalize();
+    const benchDir = new THREE.Vector3(-0.54, 0.68, 0.495).normalize();
     const bench = buildCozyBenchAndLantern();
     orientOnSphere(bench, benchDir, -0.015, 0.45);
     propsGroup.add(bench);

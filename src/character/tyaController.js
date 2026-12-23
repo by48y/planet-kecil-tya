@@ -13,13 +13,13 @@ const _tmpQuat = new THREE.Quaternion();
 const _lookTarget = new THREE.Vector3();
 
 export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
-  // Tya's cozy front-meadow position facing camera at an inviting 3/4 eye-level angle
-  const currentDir = new THREE.Vector3(-0.18, 0.34, 0.923).normalize();
+  // Upright Little-Prince / diorama upper-front meadow latitude so Tya faces the viewer upright on load!
+  const currentDir = new THREE.Vector3(-0.10, 0.83, 0.548).normalize();
   const forwardTangent = new THREE.Vector3(0, 0, 1);
 
-  // Soft warm fairy light attached to Tya so she stays luminous & readable even on dark nights!
-  const nightFairyLight = new THREE.PointLight(0xffd8e8, 0, 1.9, 1.5);
-  nightFairyLight.position.set(0, 0.62, 0.38);
+  // Soft warm fairy light so Tya's peachy skin & brown-black hair stay warm and luminous at night
+  const nightFairyLight = new THREE.PointLight(0xffe0eb, 0, 2.0, 1.5);
+  nightFairyLight.position.set(0, 0.62, 0.42);
   tyaModel.root.add(nightFairyLight);
 
   let state = 'idle'; // idle | walk | sit | water | plant | eat | play | wave | petted | sleep | rocket
@@ -31,9 +31,15 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
   let currentTimeOfDay = 'siang';
   let isTraveling = false;
 
+  // Footstep & cute hop tracking
+  let walkCyclePhase = 0;
+  let lastStepHalf = 0;
+  let hopOffset = 0;
+  let hopVelocity = 0;
+
   const activityDescriptions = {
     idle: 'lagi berdiri santai menikmati angin planet',
-    walk: 'lagi jalan-jalan keliling taman',
+    walk: 'lagi jalan-jalan kecil keliling taman',
     sit: 'lagi duduk santai sambil goyang-goyang kaki',
     water: 'lagi menyiram bunga-bunga biar makin segar',
     plant: 'lagi menanam tunas baru di tanah yang lembut',
@@ -45,24 +51,26 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     rocket: 'lagi terbang naik roket kecil melintasi bintang',
   };
 
+  function triggerHop(impulse = 0.85, playJumpSfx = true) {
+    if (isTraveling || state === 'sleep') return;
+    hopVelocity = impulse;
+    if (playJumpSfx) audio?.playSfx('jump');
+  }
+
   function placeOnSurface() {
     if (isTraveling) return;
     const r = getTerrainRadius(currentDir);
     tyaModel.root.position.copy(currentDir).multiplyScalar(r);
 
-    // Align Tya's local +Y with spherical normal, facing forwardTangent
     _tmpQuat.setFromUnitVectors(UP, currentDir);
     tyaModel.root.quaternion.copy(_tmpQuat);
 
-    // Project forwardTangent onto tangent plane at currentDir
     const proj = _tmpVec
       .copy(forwardTangent)
       .addScaledVector(currentDir, -forwardTangent.dot(currentDir));
     if (proj.lengthSq() > 1e-5) {
       proj.normalize();
       forwardTangent.copy(proj);
-      // Matrix4.lookAt(eye, target, up) points local +Z FROM target TOWARD eye!
-      // Passing (_lookTarget, root.position, currentDir) points Tya's +Z face toward _lookTarget!
       _lookTarget.copy(tyaModel.root.position).add(proj);
       const m = new THREE.Matrix4().lookAt(_lookTarget, tyaModel.root.position, currentDir);
       tyaModel.root.quaternion.setFromRotationMatrix(m);
@@ -74,7 +82,7 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     const toPt = _tmpVec.copy(worldPt).sub(tyaModel.root.position);
     toPt.addScaledVector(currentDir, -toPt.dot(currentDir));
     if (toPt.lengthSq() > 1e-5) {
-      forwardTangent.lerp(toPt.normalize(), 0.35).normalize();
+      forwardTangent.lerp(toPt.normalize(), 0.38).normalize();
     }
   }
 
@@ -90,6 +98,10 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     tyaModel.bodyPivot.rotation.set(0, 0, 0);
     tyaModel.bodyPivot.scale.set(1, 1, 1);
     tyaModel.headGroup.rotation.set(0, 0, 0);
+    tyaModel.armL.rotation.set(0, 0, 0);
+    tyaModel.armR.rotation.set(0, 0, 0);
+    tyaModel.legL.rotation.set(0, 0, 0);
+    tyaModel.legR.rotation.set(0, 0, 0);
   }
 
   function enterState(newState, duration = 3.0) {
@@ -102,10 +114,12 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     switch (newState) {
       case 'idle':
         tyaModel.setExpression(currentTimeOfDay === 'malam' ? 'sleepy' : 'happy');
-        idleDecisionTimer = 3.5 + Math.random() * 3.5;
+        idleDecisionTimer = 3.6 + Math.random() * 3.4;
         break;
       case 'walk':
         tyaModel.setExpression('happy');
+        walkCyclePhase = 0;
+        lastStepHalf = 0;
         break;
       case 'sit':
         tyaModel.setExpression('calm');
@@ -126,22 +140,25 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
         break;
       case 'play':
         tyaModel.mapleLeaf.visible = true;
-        tyaModel.setExpression('smug');
+        tyaModel.setExpression('excited');
         tyaModel.spawnEmote('note', 2);
-        audio?.playSfx('play');
+        triggerHop(0.88, true);
+        audio?.playSfx('happy');
         break;
       case 'wave':
         tyaModel.setExpression('excited');
-        audio?.playSfx('chime');
+        triggerHop(0.68, false);
+        audio?.playSfx('happy');
         break;
       case 'petted':
         tyaModel.setExpression('loved');
         tyaModel.spawnEmote('heart', 3);
+        triggerHop(0.75, false);
         audio?.playSfx('pet');
         gsap.fromTo(
           tyaModel.bodyPivot.scale,
-          { x: 1.18, y: 0.84, z: 1.18 },
-          { x: 1, y: 1, z: 1, duration: 0.45, ease: 'elastic.out(1.1, 0.4)' }
+          { x: 1.15, y: 0.86, z: 1.15 },
+          { x: 1, y: 1, z: 1, duration: 0.44, ease: 'elastic.out(1.1, 0.42)' }
         );
         break;
       case 'sleep':
@@ -153,7 +170,6 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     }
   }
 
-  // --- Commandable Actions ---
   function walkToDirection(targetDir, callback = null) {
     if (!targetDir || isTraveling) return;
     walkTargetDir = targetDir.clone().normalize();
@@ -184,6 +200,7 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
         if (isTraveling) return;
         const planted = planetWorld.plantAtDirection(kind, spot);
         tyaModel.spawnEmote('heart', 2);
+        triggerHop(0.78, false);
         audio?.playSfx('plant');
         onPlanted?.(planted);
       }, 360);
@@ -260,16 +277,16 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
         tyaModel.rocketGroup.visible = false;
         tyaModel.bodyPivot.scale.set(1, 1, 1);
         isTraveling = false;
-        currentDir.set(-0.14, 0.42, 0.896).normalize();
+        currentDir.set(-0.10, 0.83, 0.548).normalize();
         placeOnSurface();
         faceCamera();
         enterState('wave', 2.6);
+        triggerHop(0.85, true);
         tyaModel.spawnEmote('heart', 3);
         onComplete?.();
       },
     });
 
-    // 1. Rocket pops around Tya
     tl.to(tyaModel.rocketGroup.scale, {
       x: 1,
       y: 1,
@@ -288,7 +305,6 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
       '<'
     );
 
-    // 2. Blast off into space + spin planet transition
     const launchProxy = { dist: 0 };
     tl.to(launchProxy, {
       dist: 11.5,
@@ -310,10 +326,9 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
       '-=0.68'
     );
 
-    // 3. Swap planet at deep-space midpoint!
     tl.call(() => {
       onMidpointSwap?.();
-      currentDir.set(-0.14, 0.42, 0.896).normalize();
+      currentDir.set(-0.10, 0.83, 0.548).normalize();
       const landR = getTerrainRadius(currentDir);
       startPos.copy(currentDir).multiplyScalar(landR);
       upDir.copy(currentDir);
@@ -321,7 +336,6 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
       tyaModel.root.quaternion.copy(_tmpQuat);
     });
 
-    // 4. New planet blooms in & Tya's rocket lands softly on meadow!
     tl.to(planetWorld.root.scale, {
       x: 1,
       y: 1,
@@ -342,7 +356,6 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
       '-=0.62'
     );
 
-    // 5. Rocket folds away cleanly
     tl.to(tyaModel.rocketGroup.scale, {
       x: 0.01,
       y: 0.01,
@@ -354,7 +367,7 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
 
   function setTimeContext(timeId) {
     currentTimeOfDay = timeId;
-    nightFairyLight.intensity = timeId === 'malam' ? 1.15 : timeId === 'senja' ? 0.55 : 0;
+    nightFairyLight.intensity = timeId === 'malam' ? 1.05 : timeId === 'senja' ? 0.45 : 0;
     if (timeId === 'malam' && state === 'idle') {
       tyaModel.setExpression('sleepy');
     } else if (timeId !== 'malam' && state === 'sleep') {
@@ -362,13 +375,11 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     }
   }
 
-  // --- Frame Update (60fps Procedural Chibi Choreography) ---
   function update(dt, elapsed) {
     tyaModel.updateFace(dt, elapsed);
     tyaModel.updateVfx(dt);
 
     if (isTraveling) {
-      // Flicker rocket flame & spawn star puffs
       tyaModel.flameMesh.scale.y = 0.85 + Math.sin(elapsed * 38) * 0.3;
       emoteTick += dt;
       if (emoteTick > 0.12) {
@@ -376,6 +387,16 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
         tyaModel.spawnEmote('note', 1);
       }
       return;
+    }
+
+    // Cute hop physics decay
+    if (hopOffset > 0 || hopVelocity !== 0) {
+      hopOffset += hopVelocity * dt;
+      hopVelocity -= 5.8 * dt;
+      if (hopOffset <= 0) {
+        hopOffset = 0;
+        hopVelocity = 0;
+      }
     }
 
     // Walking movement along spherical surface
@@ -388,12 +409,11 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
         if (cb) cb();
         else enterState('idle', 4.0);
       } else {
-        const stepSpeed = 0.78; // brisk cute chibi walk rad/s
+        const stepSpeed = 0.76;
         const t = Math.min(1, (stepSpeed * dt) / ang);
         let candidate = currentDir.clone().lerp(walkTargetDir, t).normalize();
 
         if (isWaterDirection(candidate, 0.014)) {
-          // Project candidate cleanly onto the dry pond shoreline ring while advancing toward target!
           const awayFromPond = candidate
             .clone()
             .addScaledVector(POND_CENTER_DIR, -candidate.dot(POND_CENTER_DIR));
@@ -411,7 +431,6 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
         currentDir.copy(candidate);
       }
     } else {
-      // State countdown & autonomous life decisions!
       if (state !== 'idle') {
         stateTimer -= dt;
         if (stateTimer <= 0) {
@@ -420,7 +439,7 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
       } else {
         idleDecisionTimer -= dt;
         if (idleDecisionTimer <= 0) {
-          if (currentTimeOfDay === 'malam' && Math.random() < 0.52) {
+          if (currentTimeOfDay === 'malam' && Math.random() < 0.5) {
             enterState('sleep', 9.0);
           } else {
             const roll = Math.random();
@@ -443,35 +462,53 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
 
     placeOnSurface();
 
-    // --- Procedural Chibi Limb, Hair & Dress Animation per State ---
-    const breath = Math.sin(elapsed * 2.6) * 0.012;
-    let bunBounce = Math.sin(elapsed * 2.6) * 0.04;
+    // --- Procedural Chibi Arm, Leg & Long Wavy Hair Choreography ---
+    const breath = Math.sin(elapsed * 2.6) * 0.01;
+    let hairSwayX = 0.02 + Math.sin(elapsed * 2.2) * 0.025;
+    let hairSwayZ = Math.sin(elapsed * 1.7) * 0.022;
 
     if (state === 'walk') {
-      const cycle = elapsed * 10.5;
-      const bob = Math.abs(Math.sin(cycle)) * 0.048;
-      tyaModel.bodyPivot.position.y = bob;
-      tyaModel.bodyPivot.rotation.z = Math.sin(cycle) * 0.075;
-      tyaModel.headGroup.rotation.z = -Math.sin(cycle) * 0.05;
-      tyaModel.handL.position.set(-0.22, 0.25 + Math.sin(cycle) * 0.03, 0.08 + Math.cos(cycle) * 0.06);
-      tyaModel.handR.position.set(0.22, 0.25 - Math.sin(cycle) * 0.03, 0.08 - Math.cos(cycle) * 0.06);
-      tyaModel.footL.position.z = 0.04 + Math.sin(cycle) * 0.055;
-      tyaModel.footR.position.z = 0.04 - Math.sin(cycle) * 0.055;
-      bunBounce = Math.sin(cycle * 2) * 0.09;
+      walkCyclePhase += dt * 11.2;
+      // Trigger gentle cute tap-squeak footstep SFX on each foot touchdown!
+      const halfIndex = Math.floor(walkCyclePhase / Math.PI);
+      if (halfIndex !== lastStepHalf) {
+        lastStepHalf = halfIndex;
+        audio?.playSfx('step', halfIndex % 2);
+      }
+
+      const swing = Math.sin(walkCyclePhase);
+      const bob = Math.abs(swing) * 0.044;
+      tyaModel.bodyPivot.position.y = bob + hopOffset;
+      tyaModel.bodyPivot.rotation.z = swing * 0.065;
+      tyaModel.headGroup.rotation.z = -swing * 0.045;
+
+      // Cute alternating stubby leg & arm swing!
+      tyaModel.legL.rotation.x = swing * 0.55;
+      tyaModel.legR.rotation.x = -swing * 0.55;
+      tyaModel.armL.rotation.x = -swing * 0.48;
+      tyaModel.armR.rotation.x = swing * 0.48;
+      tyaModel.armL.rotation.z = -0.14;
+      tyaModel.armR.rotation.z = 0.14;
+
+      // Long wavy hair trails backward slightly & sways gently without ever clipping forward into body!
+      hairSwayX = 0.08 + Math.abs(swing) * 0.05;
+      hairSwayZ = -swing * 0.055;
     } else if (state === 'sit') {
-      tyaModel.bodyPivot.position.y = -0.065;
-      tyaModel.headGroup.rotation.z = Math.sin(elapsed * 1.8) * 0.08;
-      tyaModel.handL.position.set(-0.16, 0.19, 0.15);
-      tyaModel.handR.position.set(0.16, 0.19, 0.15);
-      tyaModel.footL.position.set(-0.085, 0.035, 0.16 + Math.sin(elapsed * 3.2) * 0.025);
-      tyaModel.footR.position.set(0.085, 0.035, 0.16 - Math.sin(elapsed * 3.2) * 0.025);
+      tyaModel.bodyPivot.position.y = -0.085 + hopOffset;
+      tyaModel.headGroup.rotation.z = Math.sin(elapsed * 1.8) * 0.075;
+      // Kick short cute legs forward playfully!
+      const kick = Math.sin(elapsed * 3.4) * 0.16;
+      tyaModel.legL.rotation.x = -1.15 + kick;
+      tyaModel.legR.rotation.x = -1.15 - kick;
+      tyaModel.armL.rotation.set(-0.35, 0, -0.12);
+      tyaModel.armR.rotation.set(-0.35, 0, 0.12);
+      hairSwayX = 0.05;
     } else if (state === 'water') {
-      const tilt = Math.sin(elapsed * 5.2) * 0.18;
-      tyaModel.bodyPivot.position.y = breath;
-      tyaModel.handR.position.set(0.15, 0.31 + tilt * 0.1, 0.2);
-      tyaModel.handR.rotation.x = 0.55 + tilt;
-      tyaModel.handL.position.set(-0.19, 0.26, 0.1);
-      tyaModel.headGroup.rotation.x = 0.14;
+      const tilt = Math.sin(elapsed * 5.2) * 0.2;
+      tyaModel.bodyPivot.position.y = breath + hopOffset;
+      tyaModel.armR.rotation.set(-0.92 + tilt, -0.15, 0.12);
+      tyaModel.armL.rotation.set(-0.2, 0, -0.18);
+      tyaModel.headGroup.rotation.x = 0.12;
       emoteTick += dt;
       if (emoteTick > 0.14) {
         emoteTick = 0;
@@ -479,86 +516,86 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
       }
     } else if (state === 'plant') {
       const pat = Math.abs(Math.sin(elapsed * 8.0));
-      tyaModel.bodyPivot.position.y = -0.05 + pat * 0.03;
-      tyaModel.bodyPivot.rotation.x = 0.16;
-      tyaModel.handL.position.set(-0.1, 0.16 + pat * 0.05, 0.22);
-      tyaModel.handR.position.set(0.1, 0.16 + (1 - pat) * 0.05, 0.22);
+      tyaModel.bodyPivot.position.y = -0.045 + pat * 0.025 + hopOffset;
+      tyaModel.bodyPivot.rotation.x = 0.14;
+      tyaModel.legL.rotation.x = -0.35;
+      tyaModel.legR.rotation.x = -0.35;
+      tyaModel.armL.rotation.set(-0.95 + pat * 0.25, 0.2, -0.05);
+      tyaModel.armR.rotation.set(-0.95 + (1 - pat) * 0.25, -0.2, 0.05);
+      hairSwayX = 0.06;
     } else if (state === 'eat') {
       const munch = Math.sin(elapsed * 9.0);
-      tyaModel.bodyPivot.position.y = Math.abs(munch) * 0.025;
+      tyaModel.bodyPivot.position.y = Math.abs(munch) * 0.022 + hopOffset;
       tyaModel.headGroup.rotation.z = munch * 0.06;
-      tyaModel.handL.position.set(-0.085, 0.31 + munch * 0.015, 0.19);
-      tyaModel.handR.position.set(0.085, 0.31 + munch * 0.015, 0.19);
-      tyaModel.snackProp.position.y = 0.31 + munch * 0.015;
+      tyaModel.armL.rotation.set(-1.05 + munch * 0.08, 0.38, 0.1);
+      tyaModel.armR.rotation.set(-1.05 + munch * 0.08, -0.38, -0.1);
+      tyaModel.snackProp.position.y = 0.29 + munch * 0.014;
     } else if (state === 'play') {
-      // Adorable maple-leaf toss & catch choreography (inspired by reference!)
       const phase = (3.6 - stateTimer) / 3.6;
       faceCamera();
+      tyaModel.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 7)) * 0.032 + hopOffset;
       if (phase < 0.35) {
-        // Holding leaf with both round hands snugly in front of cloak
-        tyaModel.handL.position.set(-0.07, 0.3, 0.2);
-        tyaModel.handR.position.set(0.07, 0.3, 0.2);
-        tyaModel.mapleLeaf.position.set(0, 0.32, 0.24);
+        tyaModel.armL.rotation.set(-0.95, 0.35, 0.08);
+        tyaModel.armR.rotation.set(-0.95, -0.35, -0.08);
+        tyaModel.mapleLeaf.position.set(0, 0.3, 0.22);
         tyaModel.mapleLeaf.rotation.z = Math.sin(elapsed * 5) * 0.15;
-        tyaModel.setExpression('smug');
       } else {
-        // Tossing the red leaf high & watching it drift down with wide curious eyes!
         const airT = (phase - 0.35) / 0.65;
-        const arcY = 0.32 + Math.sin(airT * Math.PI) * 0.55;
-        const driftX = Math.sin(airT * Math.PI * 2) * 0.16;
-        tyaModel.mapleLeaf.position.set(driftX, arcY, 0.24);
+        const arcY = 0.3 + Math.sin(airT * Math.PI) * 0.54;
+        const driftX = Math.sin(airT * Math.PI * 2) * 0.15;
+        tyaModel.mapleLeaf.position.set(driftX, arcY, 0.22);
         tyaModel.mapleLeaf.rotation.z = airT * 4.2;
-        tyaModel.handL.position.set(-0.21, 0.34 - airT * 0.08, 0.12);
-        tyaModel.handR.position.set(0.21, 0.38 - airT * 0.1, 0.14);
+        tyaModel.armL.rotation.set(-1.35 + airT * 0.7, 0, -0.35);
+        tyaModel.armR.rotation.set(-1.45 + airT * 0.7, 0, 0.35);
         tyaModel.headGroup.rotation.x = -Math.sin(airT * Math.PI) * 0.22;
-        tyaModel.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 7)) * 0.035;
-        tyaModel.setExpression(airT < 0.7 ? 'surprised' : 'happy');
+        tyaModel.setExpression(airT < 0.68 ? 'surprised' : 'happy');
       }
+      hairSwayX = 0.06 + hopOffset * 0.25;
     } else if (state === 'wave') {
       faceCamera();
-      tyaModel.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 6)) * 0.03;
-      tyaModel.headGroup.rotation.z = 0.12;
-      tyaModel.handL.position.set(-0.21, 0.24, 0.08);
-      tyaModel.handR.position.set(0.24 + Math.sin(elapsed * 14) * 0.06, 0.46, 0.14);
+      tyaModel.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 6)) * 0.028 + hopOffset;
+      tyaModel.headGroup.rotation.z = 0.1;
+      tyaModel.armL.rotation.set(-0.1, 0, -0.15);
+      // Cute cheerful high wave with her short right chibi arm!
+      tyaModel.armR.rotation.set(-0.35, 0, 2.35 + Math.sin(elapsed * 14) * 0.34);
     } else if (state === 'petted') {
       faceCamera();
       const wiggle = Math.sin(elapsed * 14);
-      tyaModel.headGroup.rotation.z = wiggle * 0.11;
-      tyaModel.handL.position.set(-0.14, 0.36, 0.16);
-      tyaModel.handR.position.set(0.14, 0.36, 0.16);
-      bunBounce = wiggle * 0.12;
+      tyaModel.bodyPivot.position.y = hopOffset;
+      tyaModel.headGroup.rotation.z = wiggle * 0.1;
+      tyaModel.armL.rotation.set(-1.1, 0.3, 0.15);
+      tyaModel.armR.rotation.set(-1.1, -0.3, -0.15);
+      hairSwayZ = wiggle * 0.06;
     } else if (state === 'sleep') {
-      tyaModel.bodyPivot.position.y = -0.08 + Math.sin(elapsed * 1.6) * 0.01;
-      tyaModel.bodyPivot.rotation.z = 0.22;
-      tyaModel.headGroup.rotation.z = 0.18;
-      tyaModel.headGroup.rotation.x = 0.15;
-      tyaModel.handL.position.set(-0.12, 0.24, 0.15);
-      tyaModel.handR.position.set(0.08, 0.26, 0.16);
+      tyaModel.bodyPivot.position.y = -0.09 + Math.sin(elapsed * 1.6) * 0.008;
+      tyaModel.bodyPivot.rotation.z = 0.2;
+      tyaModel.headGroup.rotation.z = 0.16;
+      tyaModel.headGroup.rotation.x = 0.14;
+      tyaModel.legL.rotation.x = -0.95;
+      tyaModel.legR.rotation.x = -0.95;
+      tyaModel.armL.rotation.set(-0.65, 0.25, 0);
+      tyaModel.armR.rotation.set(-0.65, -0.25, 0);
       emoteTick += dt;
       if (emoteTick > 1.7) {
         emoteTick = 0;
         tyaModel.spawnEmote('zzz', 1);
       }
     } else {
-      // Cozy breathing idle + subtle upward chin tilt toward camera so Tya's cute face greets the viewer!
       faceCamera();
       const camDir = _tmpVec.copy(camera.position).sub(tyaModel.root.position).normalize();
       const upDot = THREE.MathUtils.clamp(camDir.dot(currentDir), -0.3, 0.75);
-      tyaModel.headGroup.rotation.x = -upDot * 0.38;
-      tyaModel.bodyPivot.position.y = breath;
-      tyaModel.headGroup.rotation.z = Math.sin(elapsed * 1.3) * 0.045;
-      tyaModel.handL.position.set(-0.21, 0.24 + breath, 0.08);
-      tyaModel.handR.position.set(0.21, 0.24 + breath, 0.08);
-      tyaModel.handR.rotation.set(0, 0, 0);
-      tyaModel.footL.position.set(-0.075, 0.028, 0.04);
-      tyaModel.footR.position.set(0.075, 0.028, 0.04);
+      tyaModel.headGroup.rotation.x = -upDot * 0.34;
+      tyaModel.bodyPivot.position.y = breath + hopOffset;
+      tyaModel.headGroup.rotation.z = Math.sin(elapsed * 1.3) * 0.042;
+      tyaModel.armL.rotation.set(0, 0, -0.12 - breath * 1.5);
+      tyaModel.armR.rotation.set(0, 0, 0.12 + breath * 1.5);
     }
 
-    // Secondary spring motion on Tya's fluffy curly twin buns & cheek ringlets!
-    tyaModel.bunL.rotation.z = 0.06 + bunBounce;
-    tyaModel.bunR.rotation.z = -0.06 - bunBounce;
-    tyaModel.cheekLockL.rotation.z = bunBounce * 0.45;
-    tyaModel.cheekLockR.rotation.z = -bunBounce * 0.45;
+    // Clamp hair sway strictly positive on X (outward away from back) so long hair NEVER clips into dress!
+    tyaModel.hairFlowGroup.rotation.x = Math.max(0.01, hairSwayX);
+    tyaModel.hairFlowGroup.rotation.z = hairSwayZ;
+    tyaModel.sideLockL.rotation.z = -0.03 - Math.abs(hairSwayZ) * 0.4;
+    tyaModel.sideLockR.rotation.z = 0.03 + Math.abs(hairSwayZ) * 0.4;
   }
 
   placeOnSurface();
@@ -576,6 +613,7 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     getActivityText() {
       return activityDescriptions[state] || activityDescriptions.idle;
     },
+    triggerHop,
     commandPlant,
     commandWater,
     commandEat,
