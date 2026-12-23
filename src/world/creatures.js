@@ -211,25 +211,35 @@ export function createLivingCreatures(planetRoot) {
     birds.length = 0;
     critters.length = 0;
 
-    // 1. 8 Fluttering Butterflies
+    // 1. 8 Fluttering 4-Wing V-Shaped Butterflies
     const wingColors = [0xff9ebb, 0xffe07d, 0x9be8ff, 0xd4b8ff, 0xffa86b];
-    const wingGeo = new THREE.PlaneGeometry(0.055, 0.072);
-    wingGeo.translate(0.028, 0, 0);
+    const upperWingGeo = new THREE.CircleGeometry(0.042, 8);
+    upperWingGeo.translate(0.032, 0.014, 0);
+    const lowerWingGeo = new THREE.CircleGeometry(0.028, 7);
+    lowerWingGeo.translate(0.024, -0.022, 0);
 
     for (let i = 0; i < 8; i++) {
       const b = new THREE.Group();
       const wingMat = new THREE.MeshStandardMaterial({
         color: wingColors[i % wingColors.length],
         emissive: new THREE.Color(wingColors[i % wingColors.length]),
-        emissiveIntensity: theme.id === 'kristal' || theme.id === 'bintang' ? 0.45 : 0.12,
+        emissiveIntensity: theme.id === 'kristal' || theme.id === 'bintang' ? 0.5 : 0.18,
         side: THREE.DoubleSide,
-        roughness: 0.7,
+        roughness: 0.65,
       });
-      const wingL = new THREE.Mesh(wingGeo, wingMat);
-      const wingR = new THREE.Mesh(wingGeo, wingMat);
-      wingL.rotation.x = Math.PI / 2;
-      wingR.rotation.x = Math.PI / 2;
+      const wingL = new THREE.Group();
+      const wingR = new THREE.Group();
+      const upR = new THREE.Mesh(upperWingGeo, wingMat);
+      const loR = new THREE.Mesh(lowerWingGeo, wingMat);
+      upR.rotation.x = Math.PI / 2;
+      loR.rotation.x = Math.PI / 2;
+      wingR.add(upR, loR);
+
+      const upL = upR.clone();
+      const loL = loR.clone();
+      wingL.add(upL, loL);
       wingL.scale.x = -1;
+
       b.add(wingL, wingR);
 
       const axis = randomLandDir();
@@ -372,9 +382,9 @@ export function createLivingCreatures(planetRoot) {
         b.mesh.lookAt(b.mesh.position.clone().add(moveVec));
       }
 
-      const flap = Math.sin(elapsed * 16 + b.phase) * 0.85;
-      b.wingL.rotation.y = flap;
-      b.wingR.rotation.y = -flap;
+      const flap = 0.28 + Math.sin(elapsed * 16 + b.phase) * 0.72;
+      b.wingL.rotation.z = -flap;
+      b.wingR.rotation.z = flap;
     }
 
     // 2. Little Birds

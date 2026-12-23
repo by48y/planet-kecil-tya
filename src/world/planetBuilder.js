@@ -1,43 +1,44 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
-import { createPainterlyTexture } from './textures.js';
+import { createRadialGlowTexture } from './textures.js';
 
 export const PLANET_RADIUS = 3.2;
 export const WATER_RADIUS = PLANET_RADIUS - 0.035;
-// Pond centered in upper-right-front hemisphere so both meadow & pond show right on load
-export const POND_CENTER_DIR = new THREE.Vector3(0.56, 0.48, 0.675).normalize();
+export const POND_CENTER_DIR = new THREE.Vector3(0.56, 0.42, 0.713).normalize();
 export const POND_RADIUS_ANGLE = 0.39;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _tmpVec = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 
+function makeSeededRng(seedInput) {
+  let s = (seedInput * 16807) % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
 function pondBoundaryAngle(dir) {
-  // Organic clover/kidney shoreline modulation around POND_CENTER_DIR
   const tangentA = new THREE.Vector3(-POND_CENTER_DIR.z, 0, POND_CENTER_DIR.x).normalize();
   const tangentB = new THREE.Vector3().crossVectors(POND_CENTER_DIR, tangentA).normalize();
   const ax = dir.dot(tangentA);
   const ay = dir.dot(tangentB);
   const theta = Math.atan2(ay, ax);
-  return POND_RADIUS_ANGLE + 0.045 * Math.sin(theta * 2.0 + 0.6) + 0.025 * Math.cos(theta * 3.0);
+  return POND_RADIUS_ANGLE + 0.042 * Math.sin(theta * 2.0 + 0.6) + 0.024 * Math.cos(theta * 3.0);
 }
 
-/**
- * Deterministic spherical terrain height for any normalized direction vector.
- * Ensures Tya, trees, flowers, grass, and critters sit flush on the surface with 0 gaps.
- */
 export function getTerrainRadius(dir) {
   const nx = dir.x;
   const ny = dir.y;
   const nz = dir.z;
 
-  // Gentle storybook rolling hills
   const hills =
-    0.045 * Math.sin(nx * 3.1 + nz * 2.2) +
-    0.032 * Math.cos(ny * 3.6 - nx * 2.4) +
-    0.02 * Math.sin((nx + ny + nz) * 4.5);
+    0.042 * Math.sin(nx * 3.1 + nz * 2.2) +
+    0.03 * Math.cos(ny * 3.6 - nx * 2.4) +
+    0.018 * Math.sin((nx + ny + nz) * 4.5);
 
-  // Smooth pond basin depression
   const dotPond = THREE.MathUtils.clamp(dir.dot(POND_CENTER_DIR), -1, 1);
   const angleToPond = Math.acos(dotPond);
   const edge = pondBoundaryAngle(dir);
@@ -78,29 +79,30 @@ export function createPlanetWorld(scene) {
   let waterMesh = null;
   let atmosphereMesh = null;
   let grassInstanced = null;
+  let lanternLight = null;
+  let lanternHalo = null;
   let currentTheme = null;
+
   const obstacles = [];
   const plantedItems = [];
   const swayingProps = [];
   const lanternMaterials = [];
 
-  // Shared wind uniform injected into grass shader
   const windUniforms = {
     uTime: { value: 0 },
     uWindStrength: { value: 1.0 },
+    uTyaPos: { value: new THREE.Vector3(0, 99, 0) },
   };
 
   function clearChildren(group) {
     while (group.children.length > 0) {
-      const child = group.children[0];
-      group.remove(child);
+      group.remove(group.children[0]);
     }
   }
 
   function canPlaceAt(dir, minAngle, allowNearWater = false) {
-    if (isWaterDirection(dir, allowNearWater ? 0.004 : 0.026)) return false;
-    // Keep Tya's initial spawn clearing at front-center open
-    const spawnDir = new THREE.Vector3(-0.14, 0.42, 0.896).normalize();
+    if (isWaterDirection(dir, allowNearWater ? 0.006 : 0.026)) return false;
+    const spawnDir = new THREE.Vector3(-0.18, 0.34, 0.923).normalize();
     if (dir.angleTo(spawnDir) < minAngle + 0.16) return false;
 
     for (const obs of obstacles) {
@@ -109,9 +111,9 @@ export function createPlanetWorld(scene) {
     return true;
   }
 
-  function randomSphereDir() {
-    const u = Math.random();
-    const v = Math.random();
+  function randomSphereDir(rng = Math.random) {
+    const u = rng();
+    const v = rng();
     const theta = 2 * Math.PI * u;
     const phi = Math.acos(2 * v - 1);
     return new THREE.Vector3(
@@ -121,15 +123,42 @@ export function createPlanetWorld(scene) {
     ).normalize();
   }
 
-  function findValidDirection({ nearPond = false, nearFront = false, minAngle = 0.12 } = {}) {
+  function findValidDirection({
+    nearPond = false,
+    nearFront = false,
+    minAngle = 0.12,
+    preferNearDir = null,
+    rng = Math.random,
+  } = {}) {
     const tangentA = new THREE.Vector3(-POND_CENTER_DIR.z, 0, POND_CENTER_DIR.x).normalize();
     const tangentB = new THREE.Vector3().crossVectors(POND_CENTER_DIR, tangentA).normalize();
 
-    for (let attempt = 0; attempt < 180; attempt++) {
+    if (nearPond && preferNearDir) {
+      // Deterministically scan pond shoreline starting closest to Tya so she never has to cross water!
+      const toTya = preferNearDir.clone().sub(POND_CENTER_DIR);
+      const baseTheta = Math.atan2(toTya.dot(tangentB), toTya.dot(tangentA));
+      for (let ring = 0; ring < 3; ring++) {
+        const ringAngle = POND_RADIUS_ANGLE + 0.11 + ring * 0.055;
+        for (let step = 0; step <= 18; step++) {
+          const sign = step % 2 === 0 ? 1 : -1;
+          const offset = Math.ceil(step / 2) * 0.17 * sign;
+          const theta = baseTheta + offset;
+          const dir = new THREE.Vector3()
+            .copy(POND_CENTER_DIR)
+            .multiplyScalar(Math.cos(ringAngle))
+            .addScaledVector(tangentA, Math.sin(ringAngle) * Math.cos(theta))
+            .addScaledVector(tangentB, Math.sin(ringAngle) * Math.sin(theta))
+            .normalize();
+          if (canPlaceAt(dir, minAngle, true)) return dir;
+        }
+      }
+    }
+
+    for (let attempt = 0; attempt < 240; attempt++) {
       let dir;
       if (nearPond) {
-        const theta = Math.random() * Math.PI * 2;
-        const ringAngle = POND_RADIUS_ANGLE + 0.08 + Math.random() * 0.14;
+        const theta = rng() * Math.PI * 2;
+        const ringAngle = POND_RADIUS_ANGLE + 0.09 + rng() * 0.13;
         dir = new THREE.Vector3()
           .copy(POND_CENTER_DIR)
           .multiplyScalar(Math.cos(ringAngle))
@@ -138,12 +167,12 @@ export function createPlanetWorld(scene) {
           .normalize();
       } else if (nearFront) {
         dir = new THREE.Vector3(
-          (Math.random() - 0.5) * 1.3,
-          -0.15 + Math.random() * 0.95,
-          0.35 + Math.random() * 0.9
+          (rng() - 0.5) * 1.25,
+          -0.15 + rng() * 0.9,
+          0.38 + rng() * 0.88
         ).normalize();
       } else {
-        dir = randomSphereDir();
+        dir = randomSphereDir(rng);
       }
 
       if (canPlaceAt(dir, minAngle, nearPond)) {
@@ -156,15 +185,20 @@ export function createPlanetWorld(scene) {
   // --- Procedural Prop Builders ---
   function buildTreeMesh(theme, variantIndex = 0) {
     const tree = new THREE.Group();
-    const trunkTex = createPainterlyTexture(theme.trunkColor, theme.trunkColor, 0x2b1d16, 40 + variantIndex);
-    const trunkMat = new THREE.MeshStandardMaterial({ map: trunkTex, roughness: 0.92, metalness: 0.02 });
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: theme.trunkColor,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
     const paletteHex = theme.canopyColors[variantIndex % theme.canopyColors.length];
-    const canopyTex = createPainterlyTexture(paletteHex, paletteHex, theme.groundDark, 80 + variantIndex, 0.22);
     const canopyMat = new THREE.MeshStandardMaterial({
-      map: canopyTex,
+      color: paletteHex,
       roughness: 0.88,
       metalness: 0.03,
-      emissive: theme.treeStyle === 'crystal' || theme.treeStyle === 'star' ? new THREE.Color(paletteHex) : new THREE.Color(0x000000),
+      emissive:
+        theme.treeStyle === 'crystal' || theme.treeStyle === 'star'
+          ? new THREE.Color(paletteHex)
+          : new THREE.Color(0x000000),
       emissiveIntensity: theme.treeStyle === 'crystal' ? 0.28 : theme.treeStyle === 'star' ? 0.18 : 0,
     });
 
@@ -176,7 +210,7 @@ export function createPlanetWorld(scene) {
 
       for (let tier = 0; tier < 3; tier++) {
         const cone = new THREE.Mesh(
-          new THREE.ConeGeometry(0.32 - tier * 0.065, 0.36 - tier * 0.04, 9),
+          new THREE.ConeGeometry(0.32 - tier * 0.065, 0.36 - tier * 0.04, 10),
           canopyMat
         );
         cone.position.y = 0.36 + tier * 0.2;
@@ -185,7 +219,6 @@ export function createPlanetWorld(scene) {
         tree.add(cone);
       }
     } else if (theme.treeStyle === 'palm') {
-      // Curved segmented coconut trunk
       let prevY = 0;
       let prevX = 0;
       for (let s = 0; s < 5; s++) {
@@ -203,7 +236,7 @@ export function createPlanetWorld(scene) {
       const crown = new THREE.Group();
       crown.position.set(prevX + 0.03, prevY + 0.03, 0);
       for (let f = 0; f < 6; f++) {
-        const frond = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), canopyMat);
+        const frond = new THREE.Mesh(new THREE.SphereGeometry(0.22, 9, 7), canopyMat);
         frond.scale.set(1.25, 0.22, 0.42);
         const ang = (f / 6) * Math.PI * 2;
         frond.position.set(Math.cos(ang) * 0.18, -0.02, Math.sin(ang) * 0.18);
@@ -227,14 +260,17 @@ export function createPlanetWorld(scene) {
         const shard = new THREE.Mesh(new THREE.OctahedronGeometry(r, 0), crystalMat);
         shard.scale.set(1, h / (r * 1.4), 1);
         const ang = (c / 4) * Math.PI * 2;
-        shard.position.set(c === 0 ? 0 : Math.cos(ang) * 0.12, h * 0.45, c === 0 ? 0 : Math.sin(ang) * 0.12);
+        shard.position.set(
+          c === 0 ? 0 : Math.cos(ang) * 0.12,
+          h * 0.45,
+          c === 0 ? 0 : Math.sin(ang) * 0.12
+        );
         shard.rotation.z = c === 0 ? 0.05 : -0.28 * Math.cos(ang);
         shard.rotation.x = c === 0 ? 0 : 0.28 * Math.sin(ang);
         shard.castShadow = true;
         tree.add(shard);
       }
     } else {
-      // Storybook puff-cloud tree (meadow & star themes — cozy gnarly trunk + clustered round puffs)
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.095, 0.46, 9), trunkMat);
       trunk.position.y = 0.2;
       trunk.rotation.z = 0.06;
@@ -270,21 +306,20 @@ export function createPlanetWorld(scene) {
     const pal = theme.flowerPalettes[variantIndex % theme.flowerPalettes.length];
 
     const stemMat = new THREE.MeshStandardMaterial({ color: 0x5ea64c, roughness: 0.9 });
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.19, 6), stemMat);
-    stem.position.y = 0.085;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.017, 0.18, 6), stemMat);
+    stem.position.y = 0.08;
     flower.add(stem);
 
-    // Two tiny leaves on stem
-    const leafGeo = new THREE.SphereGeometry(0.035, 7, 5);
+    const leafGeo = new THREE.SphereGeometry(0.032, 7, 5);
     const leafL = new THREE.Mesh(leafGeo, stemMat);
     leafL.scale.set(1.3, 0.35, 0.65);
-    leafL.position.set(-0.035, 0.07, 0);
+    leafL.position.set(-0.034, 0.068, 0);
     leafL.rotation.z = 0.35;
     flower.add(leafL);
 
     const head = new THREE.Group();
-    head.position.y = 0.185;
-    head.rotation.x = 0.22; // Slightly tilted upward & outward so petals read clearly
+    head.position.y = 0.175;
+    head.rotation.x = 0.22;
 
     const isGlow = theme.id === 'kristal' || theme.id === 'bintang';
     const petalMat = new THREE.MeshStandardMaterial({
@@ -292,17 +327,17 @@ export function createPlanetWorld(scene) {
       roughness: 0.82,
       metalness: 0.02,
       emissive: isGlow ? new THREE.Color(pal.petal) : new THREE.Color(0x000000),
-      emissiveIntensity: isGlow ? 0.3 : 0,
+      emissiveIntensity: isGlow ? 0.3 : 0.04,
     });
     const centerMat = new THREE.MeshStandardMaterial({
       color: pal.center,
       roughness: 0.75,
       emissive: new THREE.Color(pal.center),
-      emissiveIntensity: isGlow ? 0.45 : 0.1,
+      emissiveIntensity: isGlow ? 0.45 : 0.12,
     });
 
     const petalCount = 6;
-    const petalGeo = new THREE.SphereGeometry(0.044, 8, 6);
+    const petalGeo = new THREE.SphereGeometry(0.044, 9, 7);
     for (let p = 0; p < petalCount; p++) {
       const ang = (p / petalCount) * Math.PI * 2;
       const petal = new THREE.Mesh(petalGeo, petalMat);
@@ -312,7 +347,7 @@ export function createPlanetWorld(scene) {
       head.add(petal);
     }
 
-    const center = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), centerMat);
+    const center = new THREE.Mesh(new THREE.SphereGeometry(0.034, 9, 7), centerMat);
     center.scale.y = 0.65;
     center.position.y = 0.01;
     head.add(center);
@@ -322,13 +357,12 @@ export function createPlanetWorld(scene) {
   }
 
   function buildRockMesh(theme, scale = 1) {
-    const rockTex = createPainterlyTexture(theme.rockColor, 0xffffff, 0x3a3542, 222, 0.2);
     const rock = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.13 * scale, 1),
-      new THREE.MeshStandardMaterial({ map: rockTex, roughness: 0.93, metalness: 0.03 })
+      new THREE.DodecahedronGeometry(0.125 * scale, 1),
+      new THREE.MeshStandardMaterial({ color: theme.rockColor, roughness: 0.93, metalness: 0.03 })
     );
-    rock.scale.set(1.2, 0.72, 0.95);
-    rock.position.y = 0.04 * scale;
+    rock.scale.set(1.2, 0.7, 0.95);
+    rock.position.y = 0.035 * scale;
     rock.castShadow = true;
     rock.receiveShadow = true;
     const wrap = new THREE.Group();
@@ -336,14 +370,13 @@ export function createPlanetWorld(scene) {
     return wrap;
   }
 
-  function buildCozyBenchAndLantern(theme) {
+  function buildCozyBenchAndLantern() {
     const group = new THREE.Group();
     const woodMat = new THREE.MeshStandardMaterial({
-      map: createPainterlyTexture(0xa87956, 0xc79873, 0x6e4a32, 91),
+      color: 0xa67754,
       roughness: 0.9,
     });
 
-    // Cute miniature park bench
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.035, 0.16), woodMat);
     seat.position.y = 0.11;
     seat.castShadow = true;
@@ -359,63 +392,91 @@ export function createPlanetWorld(scene) {
     }
     group.add(seat, back);
 
-    // Warm cozy garden lantern beside bench (glows softly at dusk & night!)
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.42, 7), woodMat);
-    post.position.set(0.29, 0.2, 0.02);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.44, 7), woodMat);
+    post.position.set(0.29, 0.21, 0.02);
     post.castShadow = true;
     group.add(post);
 
     const lampMat = new THREE.MeshStandardMaterial({
-      color: 0xfff0c2,
+      color: 0xfff3c8,
       emissive: new THREE.Color(0xffb85c),
-      emissiveIntensity: 0.35,
-      roughness: 0.4,
+      emissiveIntensity: 0.4,
+      roughness: 0.35,
     });
     lanternMaterials.push(lampMat);
 
-    const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), lampMat);
-    lampBulb.position.set(0.29, 0.42, 0.02);
-    const lampCap = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.065, 8), woodMat);
-    lampCap.position.set(0.29, 0.48, 0.02);
+    const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.064, 12, 10), lampMat);
+    lampBulb.position.set(0.29, 0.43, 0.02);
+    const lampCap = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.068, 8), woodMat);
+    lampCap.position.set(0.29, 0.49, 0.02);
     group.add(lampBulb, lampCap);
+
+    // Real warm amber PointLight + halo sprite for cozy dusk & night glow!
+    lanternLight = new THREE.PointLight(0xffb35c, 0.3, 2.8, 1.6);
+    lanternLight.position.set(0.29, 0.44, 0.06);
+    group.add(lanternLight);
+
+    lanternHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: createRadialGlowTexture('rgba(255,220,140,0.95)', 'rgba(255,175,90,0.32)'),
+        transparent: true,
+        opacity: 0.15,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    lanternHalo.position.set(0.29, 0.43, 0.02);
+    lanternHalo.scale.set(0.55, 0.55, 1);
+    group.add(lanternHalo);
 
     return group;
   }
 
   function buildClouds(theme) {
     clearChildren(cloudsGroup);
-    const cloudMat = new THREE.MeshStandardMaterial({
+    // Bright creamy un-muddy clouds with gentle self-illumination and NO shadow-map blobs
+    const cloudMat = new THREE.MeshLambertMaterial({
       color: theme.cloudColor,
-      roughness: 0.95,
-      metalness: 0,
+      emissive: new THREE.Color(theme.cloudColor),
+      emissiveIntensity: 0.22,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
     });
 
-    const cloudCount = 6;
-    for (let i = 0; i < cloudCount; i++) {
+    const cloudSpecs = [
+      { lat: 0.48, lon: 0.6, rOff: 1.56 },
+      { lat: -0.35, lon: 1.85, rOff: 1.68 },
+      { lat: 0.22, lon: 3.1, rOff: 1.6 },
+      { lat: -0.45, lon: 4.35, rOff: 1.72 },
+      { lat: 0.55, lon: 5.4, rOff: 1.64 },
+    ];
+
+    cloudSpecs.forEach((spec, i) => {
       const cloud = new THREE.Group();
-      const puffs = 3 + (i % 2);
-      for (let p = 0; p < puffs; p++) {
-        const r = p === 1 ? 0.26 : 0.19;
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), cloudMat);
-        puff.position.set((p - (puffs - 1) / 2) * 0.21, p === 1 ? 0.04 : 0, (p % 2) * 0.04);
+      const puffOffsets = [
+        [0, 0.05, 0, 0.25],
+        [-0.2, 0.0, 0.04, 0.19],
+        [0.21, 0.01, -0.03, 0.2],
+        [-0.08, 0.02, -0.12, 0.17],
+        [0.09, 0.03, 0.12, 0.17],
+      ];
+      for (const [px, py, pz, pr] of puffOffsets) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(pr, 14, 10), cloudMat);
+        puff.position.set(px, py, pz);
         puff.scale.y = 0.72;
+        puff.castShadow = false;
         cloud.add(puff);
       }
 
-      const orbitRadius = PLANET_RADIUS + 1.25 + (i % 3) * 0.24;
-      const lat = -0.55 + (i / (cloudCount - 1)) * 1.15;
-      const lon = (i / cloudCount) * Math.PI * 2;
       cloud.userData = {
-        orbitRadius,
-        lat,
-        lon,
-        speed: 0.07 + (i % 3) * 0.025,
-        bobPhase: i * 1.3,
+        orbitRadius: PLANET_RADIUS + spec.rOff,
+        lat: spec.lat,
+        lon: spec.lon,
+        speed: 0.055 + (i % 3) * 0.02,
+        bobPhase: i * 1.4,
       };
       cloudsGroup.add(cloud);
-    }
+    });
   }
 
   function buildInstancedGrass(theme) {
@@ -426,9 +487,18 @@ export function createPlanetWorld(scene) {
       grassInstanced = null;
     }
 
-    // Stylized tapered meadow grass blade geometry
-    const bladeGeo = new THREE.ConeGeometry(0.026, 0.17, 4, 3);
-    bladeGeo.translate(0, 0.08, 0);
+    // Soft curved flat ribbon blade (looks like cozy storybook meadow grass, not cones!)
+    const isSnow = theme.id === 'salju';
+    const bladeGeo = isSnow
+      ? new THREE.SphereGeometry(0.036, 6, 5)
+      : new THREE.ConeGeometry(0.019, 0.135, 3, 2);
+    if (isSnow) {
+      bladeGeo.scale(1.15, 0.55, 1.0);
+      bladeGeo.translate(0, 0.012, 0);
+    } else {
+      bladeGeo.scale(1.3, 1.0, 0.38);
+      bladeGeo.translate(0, 0.062, 0);
+    }
 
     const grassMat = new THREE.MeshLambertMaterial({
       color: theme.grassTip,
@@ -437,6 +507,7 @@ export function createPlanetWorld(scene) {
     grassMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = windUniforms.uTime;
       shader.uniforms.uWindStrength = windUniforms.uWindStrength;
+      shader.uniforms.uTyaPos = windUniforms.uTyaPos;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -444,48 +515,64 @@ export function createPlanetWorld(scene) {
           #include <common>
           uniform float uTime;
           uniform float uWindStrength;
+          uniform vec3 uTyaPos;
           `
         )
         .replace(
           '#include <begin_vertex>',
           /* glsl */ `
           #include <begin_vertex>
-          float tipFactor = clamp(position.y / 0.17, 0.0, 1.0);
-          vec4 instPos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          float wave = sin(uTime * 2.4 + instPos.x * 2.8 + instPos.z * 2.8 + instPos.y * 1.9);
-          transformed.x += wave * 0.048 * tipFactor * tipFactor * uWindStrength;
-          transformed.z += cos(uTime * 1.9 + instPos.z * 3.1) * 0.032 * tipFactor * tipFactor * uWindStrength;
+          vec4 instWorld = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float distToTya = distance(instWorld.xyz, uTyaPos);
+          // Smoothly flatten grass under Tya's dress so zero blades poke through her skirt!
+          float tyaClear = smoothstep(0.18, 0.40, distToTya);
+          transformed *= mix(0.08, 1.0, tyaClear);
+
+          float tipFactor = clamp(position.y / 0.135, 0.0, 1.0);
+          float wave = sin(uTime * 2.3 + instWorld.x * 2.8 + instWorld.z * 2.8 + instWorld.y * 1.9);
+          transformed.x += wave * 0.042 * tipFactor * tipFactor * uWindStrength * tyaClear;
+          transformed.z += cos(uTime * 1.9 + instWorld.z * 3.1) * 0.028 * tipFactor * tipFactor * uWindStrength * tyaClear;
           `
         );
     };
 
-    const maxBlades = 1550;
-    grassInstanced = new THREE.InstancedMesh(bladeGeo, grassMat, maxBlades);
+    // Fibonacci sphere sampling for uniform, bald-spot-free grass coverage across the entire planet!
+    const totalSamples = isSnow ? 850 : 1900;
+    grassInstanced = new THREE.InstancedMesh(bladeGeo, grassMat, totalSamples);
     grassInstanced.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
     const baseCol = new THREE.Color(theme.grassBase);
     const tipCol = new THREE.Color(theme.grassTip);
     const workCol = new THREE.Color();
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    const rng = makeSeededRng(707);
 
     let count = 0;
-    let guard = 0;
-    while (count < maxBlades && guard < maxBlades * 4) {
-      guard++;
-      const dir = randomSphereDir();
+    for (let i = 0; i < totalSamples; i++) {
+      const y = 1 - (i / (totalSamples - 1)) * 2;
+      const rad = Math.sqrt(Math.max(0, 1 - y * y));
+      const theta = goldenAngle * i + (rng() - 0.5) * 0.18;
+      const dir = new THREE.Vector3(
+        Math.cos(theta) * rad + (rng() - 0.5) * 0.04,
+        y + (rng() - 0.5) * 0.04,
+        Math.sin(theta) * rad + (rng() - 0.5) * 0.04
+      ).normalize();
+
       if (isWaterDirection(dir, 0.028)) continue;
 
-      const r = getTerrainRadius(dir) - 0.012;
+      const r = getTerrainRadius(dir) - 0.01;
       dummy.position.copy(dir).multiplyScalar(r);
       _tmpQuat.setFromUnitVectors(UP, dir);
       dummy.quaternion.copy(_tmpQuat);
-      dummy.rotateY(Math.random() * Math.PI * 2);
-      const s = 0.72 + Math.random() * 0.75;
-      dummy.scale.set(s, s * (0.8 + Math.random() * 0.55), s);
+      dummy.rotateY(rng() * Math.PI * 2);
+      dummy.rotateX((rng() - 0.5) * 0.2);
+      const s = 0.78 + rng() * 0.55;
+      dummy.scale.set(s, s * (0.85 + rng() * 0.45), s);
       dummy.updateMatrix();
 
       grassInstanced.setMatrixAt(count, dummy.matrix);
-      workCol.copy(baseCol).lerp(tipCol, Math.random() * 0.85);
+      workCol.copy(baseCol).lerp(tipCol, 0.3 + rng() * 0.7);
       grassInstanced.setColorAt(count, workCol);
       count++;
     }
@@ -497,7 +584,6 @@ export function createPlanetWorld(scene) {
     root.add(grassInstanced);
   }
 
-  // Water shader uniforms (persisted across updates)
   const waterUniforms = {
     uTime: { value: 0 },
     uDeepColor: { value: new THREE.Color(0x3ea8be) },
@@ -512,6 +598,8 @@ export function createPlanetWorld(scene) {
     plantedItems.length = 0;
     swayingProps.length = 0;
     lanternMaterials.length = 0;
+    lanternLight = null;
+    lanternHalo = null;
     clearChildren(propsGroup);
 
     if (terrainMesh) {
@@ -530,13 +618,15 @@ export function createPlanetWorld(scene) {
       atmosphereMesh.material.dispose();
     }
 
-    // 1. Sculpted Spherical Terrain with vertex shading around pond shore
-    const geo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 22);
+    // 1. High-subdivision Smooth Spherical Terrain with 3D Seamless Watercolor Shader (ZERO UV seams!)
+    const geo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 28);
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const cGround = new THREE.Color(0xffffff);
+    const cGround = new THREE.Color(theme.groundBase);
+    const cLight = new THREE.Color(theme.groundLight);
+    const cDark = new THREE.Color(theme.groundDark);
     const cShore = new THREE.Color(theme.groundLight).lerp(new THREE.Color(0xfff1d0), 0.35);
-    const cBed = new THREE.Color(theme.pondDeep).lerp(new THREE.Color(0x1d3557), 0.35);
+    const cBed = new THREE.Color(theme.pondDeep).lerp(new THREE.Color(0x1f3a5c), 0.3);
     const cWork = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -544,12 +634,18 @@ export function createPlanetWorld(scene) {
       const r = getTerrainRadius(_tmpVec);
       pos.setXYZ(i, _tmpVec.x * r, _tmpVec.y * r, _tmpVec.z * r);
 
-      if (r < WATER_RADIUS - 0.04) {
+      // Continuous 3D spherical watercolor mottling (completely free of UV seams or pole pinching!)
+      const mottling =
+        0.5 +
+        0.25 * Math.sin(_tmpVec.x * 7.3 + _tmpVec.y * 5.1) +
+        0.25 * Math.cos(_tmpVec.z * 8.1 - _tmpVec.x * 4.7);
+
+      if (r < WATER_RADIUS - 0.035) {
         cWork.copy(cBed);
-      } else if (r < WATER_RADIUS + 0.035) {
+      } else if (r < WATER_RADIUS + 0.03) {
         cWork.copy(cShore);
       } else {
-        cWork.copy(cGround);
+        cWork.copy(cDark).lerp(cGround, 0.55).lerp(cLight, mottling * 0.55);
       }
       colors[i * 3] = cWork.r;
       colors[i * 3 + 1] = cWork.g;
@@ -558,28 +654,25 @@ export function createPlanetWorld(scene) {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const terrainTex = createPainterlyTexture(theme.groundBase, theme.groundLight, theme.groundDark, 505, 0.24);
-    terrainTex.repeat.set(4, 4);
-
     const terrainMat = new THREE.MeshStandardMaterial({
-      map: terrainTex,
       vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.02,
+      roughness: 0.93,
+      metalness: 0.01,
     });
     terrainMesh = new THREE.Mesh(geo, terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.name = 'planet_ground';
     root.add(terrainMesh);
 
-    // 2. Rippling Spherical Pond Water
+    // 2. Smooth Organic Pond Water with Soft Shoreline Foam & Multi-Wave Shimmer
     waterUniforms.uDeepColor.value.setHex(theme.pondDeep);
     waterUniforms.uShallowColor.value.setHex(theme.pondShallow);
     waterUniforms.uFoamColor.value.setHex(theme.pondFoam);
 
-    const waterGeo = new THREE.IcosahedronGeometry(WATER_RADIUS, 18);
+    const waterGeo = new THREE.IcosahedronGeometry(WATER_RADIUS, 26);
     const waterMat = new THREE.ShaderMaterial({
       transparent: true,
+      depthWrite: false,
       uniforms: waterUniforms,
       vertexShader: /* glsl */ `
         uniform float uTime;
@@ -587,7 +680,7 @@ export function createPlanetWorld(scene) {
         varying vec3 vWorldNormal;
         void main() {
           vNormalDir = normalize(position);
-          float ripple = sin(position.x * 9.0 + uTime * 2.4) * cos(position.z * 9.0 - uTime * 2.0) * 0.009;
+          float ripple = sin(position.x * 8.0 + uTime * 2.1) * cos(position.y * 8.0 - uTime * 1.8) * 0.006;
           vec3 displaced = position + vNormalDir * ripple;
           vWorldNormal = normalize(normalMatrix * vNormalDir);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
@@ -603,23 +696,33 @@ export function createPlanetWorld(scene) {
         varying vec3 vWorldNormal;
 
         void main() {
-          float ang = acos(clamp(dot(normalize(vNormalDir), normalize(uPondDir)), -1.0, 1.0));
-          if (ang > 0.56) discard;
+          vec3 d = normalize(vNormalDir);
+          vec3 pDir = normalize(uPondDir);
+          vec3 tA = normalize(vec3(-pDir.z, 0.0, pDir.x));
+          vec3 tB = normalize(cross(pDir, tA));
+          float theta = atan(dot(d, tB), dot(d, tA));
+          float edge = 0.39 + 0.042 * sin(theta * 2.0 + 0.6) + 0.024 * cos(theta * 3.0);
 
-          float rim = smoothstep(0.08, 0.39, ang);
-          vec3 col = mix(uDeepColor, uShallowColor, rim);
+          float ang = acos(clamp(dot(d, pDir), -1.0, 1.0));
+          if (ang > edge + 0.035) discard;
 
-          // Gentle animated water caustics & shoreline foam ring
-          float waveRing = sin(ang * 44.0 - uTime * 3.0) * 0.5 + 0.5;
-          float shimmer = sin(vNormalDir.x * 26.0 + uTime * 2.7) * cos(vNormalDir.y * 26.0 - uTime * 2.1);
-          col += uFoamColor * max(0.0, shimmer) * 0.14;
-          col = mix(col, uFoamColor, smoothstep(0.33, 0.41, ang) * (0.45 + 0.35 * waveRing));
+          float depthT = smoothstep(0.05, edge, ang);
+          vec3 col = mix(uDeepColor, uShallowColor, depthT);
 
-          // Soft Fresnel highlight
-          float fresnel = pow(1.0 - abs(vWorldNormal.z), 2.2);
-          col += vec3(0.22, 0.28, 0.32) * fresnel;
+          // Soft concentric water ripples + gentle sparkle
+          float ring1 = sin((edge - ang) * 58.0 - uTime * 2.6) * 0.5 + 0.5;
+          float ring2 = sin(ang * 32.0 + theta * 3.0 + uTime * 1.8) * 0.5 + 0.5;
+          col += uFoamColor * smoothstep(0.74, 0.98, ring1 * 0.6 + ring2 * 0.4) * 0.16;
 
-          gl_FragColor = vec4(col, 0.88);
+          // Smooth shoreline foam band & feathered alpha edge (no jagged polygon cutout!)
+          float foamBand = smoothstep(edge - 0.055, edge - 0.008, ang);
+          col = mix(col, uFoamColor, foamBand * (0.55 + 0.3 * ring1));
+          float alpha = 0.88 * (1.0 - smoothstep(edge - 0.012, edge + 0.032, ang));
+
+          float fresnel = pow(1.0 - abs(vWorldNormal.z), 2.4);
+          col += vec3(0.18, 0.24, 0.3) * fresnel;
+
+          gl_FragColor = vec4(col, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -629,7 +732,7 @@ export function createPlanetWorld(scene) {
     waterMesh.name = 'planet_pond';
     root.add(waterMesh);
 
-    // 3. Soft Atmospheric Fresnel Rim Shell
+    // 3. Gentle Dreamy Atmospheric Fresnel Halo (subtle, never harsh white ring!)
     const atmoMat = new THREE.ShaderMaterial({
       transparent: true,
       side: THREE.BackSide,
@@ -649,62 +752,81 @@ export function createPlanetWorld(scene) {
         uniform vec3 uColor;
         varying vec3 vNormalView;
         void main() {
-          float rim = pow(clamp(0.72 + dot(vNormalView, vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 2.8);
-          gl_FragColor = vec4(uColor, rim * 0.24);
+          float rim = pow(clamp(0.66 + dot(vNormalView, vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 3.4);
+          gl_FragColor = vec4(uColor, rim * 0.14);
         }
       `,
     });
-    atmosphereMesh = new THREE.Mesh(new THREE.SphereGeometry(PLANET_RADIUS * 1.13, 28, 20), atmoMat);
+    atmosphereMesh = new THREE.Mesh(new THREE.SphereGeometry(PLANET_RADIUS * 1.11, 32, 24), atmoMat);
     root.add(atmosphereMesh);
 
-    // 4. Cozy Garden Bench & Lantern placed overlooking the meadow & pond!
-    const benchDir = new THREE.Vector3(-0.46, 0.56, 0.688).normalize();
-    const bench = buildCozyBenchAndLantern(theme);
+    // Deterministic seeded RNG per theme so initial prop counts (11 trees, 24 flowers) are 100% consistent across reloads!
+    const themeSeed =
+      theme.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0) * 31, 0) + 1234;
+    const seededRng = makeSeededRng(themeSeed);
+
+    // 4. Cozy Garden Bench & Warm Lantern
+    const benchDir = new THREE.Vector3(-0.48, 0.48, 0.734).normalize();
+    const bench = buildCozyBenchAndLantern();
     orientOnSphere(bench, benchDir, -0.015, 0.45);
     propsGroup.add(bench);
     obstacles.push({ dir: benchDir.clone(), minAngle: 0.2, kind: 'bench', mesh: bench });
 
     // 5. Rocks & Pond Shoreline Stones
-    for (let i = 0; i < 9; i++) {
-      const nearPond = i < 5;
-      const dir = findValidDirection({ nearPond, minAngle: 0.11 });
+    for (let i = 0; i < 8; i++) {
+      const nearPond = i < 4;
+      const dir = findValidDirection({ nearPond, minAngle: 0.11, rng: seededRng });
       if (!dir) continue;
-      const rock = buildRockMesh(theme, 0.75 + Math.random() * 0.65);
-      orientOnSphere(rock, dir, -0.02, Math.random() * Math.PI * 2);
+      const rock = buildRockMesh(theme, 0.75 + seededRng() * 0.55);
+      orientOnSphere(rock, dir, -0.02, seededRng() * Math.PI * 2);
       propsGroup.add(rock);
       obstacles.push({ dir: dir.clone(), minAngle: 0.11, kind: 'rock', mesh: rock });
     }
 
-    // 6. Initial Lush Trees (11 around the globe)
-    for (let i = 0; i < 11; i++) {
-      const dir = findValidDirection({ minAngle: 0.2 });
+    // 6. Initial Lush Trees (exact 11)
+    let treesPlaced = 0;
+    for (let i = 0; i < 40 && treesPlaced < 11; i++) {
+      const dir = findValidDirection({ minAngle: 0.18, rng: seededRng });
       if (!dir) continue;
-      spawnPropInternal('tree', dir, i, false);
+      spawnPropInternal('tree', dir, treesPlaced, false, seededRng);
+      treesPlaced++;
     }
 
-    // 7. Initial Wildflower Clusters (24 scattered across meadow & pond shore)
-    for (let i = 0; i < 24; i++) {
-      const dir = findValidDirection({ nearPond: i < 6, minAngle: 0.085 });
+    // 7. Initial Wildflowers (exact 24)
+    let flowersPlaced = 0;
+    for (let i = 0; i < 80 && flowersPlaced < 24; i++) {
+      const dir = findValidDirection({
+        nearPond: flowersPlaced < 6,
+        minAngle: 0.075,
+        rng: seededRng,
+      });
       if (!dir) continue;
-      spawnPropInternal('flower', dir, i, false);
+      spawnPropInternal('flower', dir, flowersPlaced, false, seededRng);
+      flowersPlaced++;
     }
 
-    // 8. Instanced Wind-Swaying Grass + Orbiting Miniature Clouds
+    // 8. Instanced Meadow Grass + High-Orbit Fluffy Clouds
     buildInstancedGrass(theme);
     buildClouds(theme);
   }
 
-  function spawnPropInternal(kind, dir, variantIndex = Math.floor(Math.random() * 12), animatePop = true) {
+  function spawnPropInternal(
+    kind,
+    dir,
+    variantIndex = Math.floor(Math.random() * 12),
+    animatePop = true,
+    rng = Math.random
+  ) {
     const mesh =
       kind === 'tree'
         ? buildTreeMesh(currentTheme, variantIndex)
         : buildFlowerMesh(currentTheme, variantIndex);
 
-    const scaleTarget = kind === 'tree' ? 0.88 + Math.random() * 0.34 : 0.92 + Math.random() * 0.38;
-    orientOnSphere(mesh, dir, -0.015, Math.random() * Math.PI * 2);
+    const scaleTarget = kind === 'tree' ? 0.88 + rng() * 0.32 : 0.92 + rng() * 0.34;
+    orientOnSphere(mesh, dir, -0.015, rng() * Math.PI * 2);
     propsGroup.add(mesh);
 
-    const minAngle = kind === 'tree' ? 0.19 : 0.085;
+    const minAngle = kind === 'tree' ? 0.17 : 0.075;
     const item = {
       kind,
       dir: dir.clone(),
@@ -712,7 +834,7 @@ export function createPlanetWorld(scene) {
       mesh,
       baseScale: scaleTarget,
       waterBoost: 1.0,
-      swayPhase: Math.random() * Math.PI * 2,
+      swayPhase: rng() * Math.PI * 2,
       baseQuat: mesh.quaternion.clone(),
     };
     obstacles.push(item);
@@ -734,24 +856,23 @@ export function createPlanetWorld(scene) {
     return item;
   }
 
-  function plantAtDirection(kind, dir) {
+  function plantAtDirection(kind, dir, animatePop = true) {
     const norm = dir.clone().normalize();
-    const minAngle = kind === 'tree' ? 0.17 : 0.075;
+    const minAngle = kind === 'tree' ? 0.15 : 0.068;
     let targetDir = norm;
     if (!canPlaceAt(targetDir, minAngle, true)) {
-      // Nudge slightly to nearest valid spot around requested direction
       const tangentA = new THREE.Vector3(-norm.z, 0, norm.x);
       if (tangentA.lengthSq() < 0.001) tangentA.set(1, 0, 0);
       tangentA.normalize();
       const tangentB = new THREE.Vector3().crossVectors(norm, tangentA).normalize();
       let found = null;
-      for (let ring = 1; ring <= 5 && !found; ring++) {
-        for (let s = 0; s < 10; s++) {
-          const a = (s / 10) * Math.PI * 2;
+      for (let ring = 1; ring <= 6 && !found; ring++) {
+        for (let s = 0; s < 12; s++) {
+          const a = (s / 12) * Math.PI * 2;
           const candidate = norm
             .clone()
-            .addScaledVector(tangentA, Math.cos(a) * ring * 0.09)
-            .addScaledVector(tangentB, Math.sin(a) * ring * 0.09)
+            .addScaledVector(tangentA, Math.cos(a) * ring * 0.08)
+            .addScaledVector(tangentB, Math.sin(a) * ring * 0.08)
             .normalize();
           if (canPlaceAt(candidate, minAngle, true)) {
             found = candidate;
@@ -762,13 +883,13 @@ export function createPlanetWorld(scene) {
       targetDir = found || findValidDirection({ nearFront: true, minAngle });
     }
     if (!targetDir) return null;
-    return spawnPropInternal(kind, targetDir, Math.floor(Math.random() * 20), true);
+    return spawnPropInternal(kind, targetDir, Math.floor(Math.random() * 20), animatePop);
   }
 
   function waterNearbyPlants(centerDir = null) {
     let wateredCount = 0;
     for (const item of plantedItems) {
-      if (centerDir && item.dir.angleTo(centerDir) > 0.75) continue;
+      if (centerDir && item.dir.angleTo(centerDir) > 0.85) continue;
       item.waterBoost = Math.min(1.26, item.waterBoost + 0.09);
       const targetS = item.baseScale * item.waterBoost;
       gsap.to(item.mesh.scale, {
@@ -800,38 +921,49 @@ export function createPlanetWorld(scene) {
   function setEnvironmentFactors({ windMultiplier = 1, lanternGlow = 0.2, cloudScale = 1 }) {
     windUniforms.uWindStrength.value = windMultiplier;
     for (const mat of lanternMaterials) {
-      mat.emissiveIntensity = 0.2 + lanternGlow * 1.6;
+      mat.emissiveIntensity = 0.25 + lanternGlow * 1.8;
+    }
+    if (lanternLight) {
+      lanternLight.intensity = lanternGlow * 2.4;
+    }
+    if (lanternHalo) {
+      lanternHalo.material.opacity = 0.08 + lanternGlow * 0.72;
     }
     for (const cloud of cloudsGroup.children) {
       cloud.scale.setScalar(cloudScale);
     }
   }
 
+  function setTyaWorldPos(worldVec) {
+    windUniforms.uTyaPos.value.copy(worldVec);
+  }
+
   function update(dt, elapsed) {
     windUniforms.uTime.value = elapsed;
     waterUniforms.uTime.value = elapsed;
 
-    // Orbit miniature clouds gently around the planet
     for (const cloud of cloudsGroup.children) {
       const u = cloud.userData;
       u.lon += u.speed * dt;
       const cosLat = Math.cos(u.lat);
-      const dir = _tmpVec.set(
-        cosLat * Math.cos(u.lon),
-        Math.sin(u.lat) + Math.sin(elapsed * 0.6 + u.bobPhase) * 0.03,
-        cosLat * Math.sin(u.lon)
-      ).normalize();
+      const dir = _tmpVec
+        .set(
+          cosLat * Math.cos(u.lon),
+          Math.sin(u.lat) + Math.sin(elapsed * 0.6 + u.bobPhase) * 0.03,
+          cosLat * Math.sin(u.lon)
+        )
+        .normalize();
       cloud.position.copy(dir).multiplyScalar(u.orbitRadius);
       _tmpQuat.setFromUnitVectors(UP, dir);
       cloud.quaternion.copy(_tmpQuat);
       cloud.rotateY(u.lon + Math.PI * 0.5);
     }
 
-    // Subtle breeze sway on flowers & tree crowns
     const windAmp = 0.025 * windUniforms.uWindStrength.value;
     for (let i = 0; i < swayingProps.length; i++) {
       const p = swayingProps[i];
-      const sway = Math.sin(elapsed * 2.1 + p.swayPhase) * (p.kind === 'flower' ? windAmp * 1.6 : windAmp * 0.55);
+      const sway =
+        Math.sin(elapsed * 2.1 + p.swayPhase) * (p.kind === 'flower' ? windAmp * 1.6 : windAmp * 0.55);
       p.mesh.quaternion.copy(p.baseQuat);
       p.mesh.rotateZ(sway);
     }
@@ -853,6 +985,7 @@ export function createPlanetWorld(scene) {
     waterNearbyPlants,
     getNearestFlowerDir,
     setEnvironmentFactors,
+    setTyaWorldPos,
     update,
   };
 }

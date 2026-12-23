@@ -24,6 +24,10 @@
   padding: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   width: 100%;
@@ -440,28 +444,23 @@ body {
   width: 100%;
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding: 1px 2px;
 }
 
-.quick-chips::-webkit-scrollbar {
-  display: none;
-}
-
 .prompt-chip {
-  flex-shrink: 0;
-  min-height: 32px;
-  padding: 5px 12px;
+  min-height: 30px;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: rgba(24, 20, 44, 0.54);
+  background: rgba(24, 20, 44, 0.58);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 245, 238, 0.2);
   color: var(--text-secondary);
   font-family: var(--font-body);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 500;
   cursor: pointer;
   transition: transform 140ms var(--ease-out), background-color 140ms ease, color 140ms ease;
@@ -604,6 +603,22 @@ body {
   gap: 7px;
   padding-right: 4px;
   user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 143, 177, 0.45) rgba(255, 255, 255, 0.05);
+}
+
+.chat-history-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-history-list::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 999px;
+}
+
+.chat-history-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 143, 177, 0.48);
+  border-radius: 999px;
 }
 
 .history-empty {

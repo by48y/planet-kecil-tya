@@ -40,9 +40,13 @@ function pickFresh(arr, lastUsedSet) {
  */
 export function createTyaBrain() {
   const saved = loadMemory();
+  const invalidNames = new Set(['siapa', 'apa', 'kamu', 'aku', 'saya', 'tya', 'dong', 'nih', 'ya', 'kan', 'lupa']);
+  const initialName =
+    saved?.userName && !invalidNames.has(saved.userName.toLowerCase()) ? saved.userName : '';
+
   const memory = {
     tyaName: 'Tya',
-    userName: saved?.userName || '',
+    userName: initialName,
     currentPlanet: saved?.currentPlanet || 'taman',
     timeOfDay: 'siang',
     weather: 'cerah',
@@ -50,9 +54,14 @@ export function createTyaBrain() {
     treesPlanted: saved?.treesPlanted || 0,
     timesWatered: saved?.timesWatered || 0,
     timesFed: saved?.timesFed || 0,
+    timesPlayed: saved?.timesPlayed || 0,
     timesPetted: saved?.timesPetted || 0,
     affection: saved?.affection || 78,
     lastPlantedSummary: saved?.lastPlantedSummary || '',
+    customPlantsByPlanet:
+      saved?.customPlantsByPlanet && typeof saved.customPlantsByPlanet === 'object'
+        ? saved.customPlantsByPlanet
+        : {},
     history: Array.isArray(saved?.history) ? saved.history.slice(-10) : [],
   };
 
@@ -66,9 +75,11 @@ export function createTyaBrain() {
       treesPlanted: memory.treesPlanted,
       timesWatered: memory.timesWatered,
       timesFed: memory.timesFed,
+      timesPlayed: memory.timesPlayed,
       timesPetted: memory.timesPetted,
       affection: memory.affection,
       lastPlantedSummary: memory.lastPlantedSummary,
+      customPlantsByPlanet: memory.customPlantsByPlanet,
       history: memory.history.slice(-10),
     });
   }
@@ -91,6 +102,9 @@ export function createTyaBrain() {
       memory.affection = Math.min(100, memory.affection + 2);
     } else if (kind === 'eat') {
       memory.timesFed++;
+      memory.affection = Math.min(100, memory.affection + 4);
+    } else if (kind === 'play') {
+      memory.timesPlayed++;
       memory.affection = Math.min(100, memory.affection + 4);
     } else if (kind === 'pet') {
       memory.timesPetted++;
@@ -153,9 +167,32 @@ export function createTyaBrain() {
     const call = callName();
     const nearPond = /\b(kolam|air|sungai|danau|tepi|pinggir|laguna)\b/.test(lower);
 
-    // 0. User introducing their name ("namaku Rina", "aku Budi", "panggil aku Dika")
-    const nameMatch = text.match(/\b(?:namaku|nama\s+aku|nama\s+saya|panggil\s+aku|aku\s+namanya)\s+([A-Za-zÀ-ÿ]{2,18})/i);
-    if (nameMatch) {
+    // 0a. Memory query for user's own name ("ingat nama aku siapa?", "nama saya siapa?")
+    if (
+      /\b(nama\s+(?:aku|saya|gue)\s+siapa|siapa\s+nama\s+(?:aku|saya|gue)|ingat\s+nama\s*(?:ku|aku|saya)?|inget\s+nama\s*(?:ku|aku|saya)?|ingat\s+aku)\b/.test(
+        lower
+      )
+    ) {
+      if (memory.userName) {
+        return {
+          reply: `Ingat dooong! Kamu kan Kak ${memory.userName} kesayangan Tya yang selalu baik merawat ${planet.name} bareng aku~`,
+          emotion: 'loved',
+          action: { type: 'wave' },
+        };
+      }
+      return {
+        reply: `Hehe kamu belum kasih tahu namamu ke Tya! Ketik aja "Namaku ..." biar Tya simpan terus di ingatan Tya ya~`,
+        emotion: 'curious',
+        action: { type: 'none' },
+      };
+    }
+
+    // 0b. User introducing their name ("namaku Rina", "panggil aku Dika") — never match questions!
+    const isQuestion = text.includes('?') || /\b(siapa|apa|kenapa|gimana|kapan|dimana)\b/.test(lower);
+    const nameMatch = !isQuestion
+      ? text.match(/\b(?:namaku|nama\s+aku|nama\s+saya|panggil\s+aku|aku\s+namanya)\s+([A-Za-zÀ-ÿ]{2,18})\b/i)
+      : null;
+    if (nameMatch && !invalidNames.has(nameMatch[1].toLowerCase())) {
       const extracted = nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1);
       memory.userName = extracted;
       persist();
@@ -553,9 +590,27 @@ export function createTyaBrain() {
     return lines[`${eventType}${extra ? '_' + extra : ''}`] || lines[eventType] || `Asyik banget di ${planet.name}!`;
   }
 
+  function rememberCustomPlant(planetId, kind, dirVec) {
+    if (!memory.customPlantsByPlanet[planetId]) {
+      memory.customPlantsByPlanet[planetId] = [];
+    }
+    const list = memory.customPlantsByPlanet[planetId];
+    list.push({
+      kind,
+      dir: [
+        Number(dirVec.x.toFixed(4)),
+        Number(dirVec.y.toFixed(4)),
+        Number(dirVec.z.toFixed(4)),
+      ],
+    });
+    if (list.length > 40) list.shift();
+    persist();
+  }
+
   return {
     memory,
     recordEvent,
+    rememberCustomPlant,
     askTya,
     getReactionLine,
   };

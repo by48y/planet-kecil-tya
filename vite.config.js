@@ -7,6 +7,14 @@ export default defineConfig({
     assetsDir: 'assets',
     target: 'es2022',
     minify: 'esbuild',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three'],
+          gsap: ['gsap'],
+        },
+      },
+    },
   },
   server: {
     host: true,

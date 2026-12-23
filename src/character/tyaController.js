@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
-import { getTerrainRadius, isWaterDirection } from '../world/planetBuilder.js';
+import {
+  POND_CENTER_DIR,
+  POND_RADIUS_ANGLE,
+  getTerrainRadius,
+  isWaterDirection,
+} from '../world/planetBuilder.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _tmpVec = new THREE.Vector3();
@@ -8,9 +13,14 @@ const _tmpQuat = new THREE.Quaternion();
 const _lookTarget = new THREE.Vector3();
 
 export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
-  // Tya's current spherical unit direction on the planet
-  const currentDir = new THREE.Vector3(-0.14, 0.42, 0.896).normalize();
+  // Tya's cozy front-meadow position facing camera at an inviting 3/4 eye-level angle
+  const currentDir = new THREE.Vector3(-0.18, 0.34, 0.923).normalize();
   const forwardTangent = new THREE.Vector3(0, 0, 1);
+
+  // Soft warm fairy light attached to Tya so she stays luminous & readable even on dark nights!
+  const nightFairyLight = new THREE.PointLight(0xffd8e8, 0, 1.9, 1.5);
+  nightFairyLight.position.set(0, 0.62, 0.38);
+  tyaModel.root.add(nightFairyLight);
 
   let state = 'idle'; // idle | walk | sit | water | plant | eat | play | wave | petted | sleep | rocket
   let stateTimer = 0;
@@ -51,10 +61,13 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     if (proj.lengthSq() > 1e-5) {
       proj.normalize();
       forwardTangent.copy(proj);
+      // Matrix4.lookAt(eye, target, up) points local +Z FROM target TOWARD eye!
+      // Passing (_lookTarget, root.position, currentDir) points Tya's +Z face toward _lookTarget!
       _lookTarget.copy(tyaModel.root.position).add(proj);
       const m = new THREE.Matrix4().lookAt(_lookTarget, tyaModel.root.position, currentDir);
       tyaModel.root.quaternion.setFromRotationMatrix(m);
     }
+    planetWorld.setTyaWorldPos(tyaModel.root.position);
   }
 
   function faceTowardWorldPoint(worldPt) {
@@ -155,25 +168,25 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
       planetWorld.findValidDirection({
         nearPond,
         nearFront: !nearPond,
-        minAngle: kind === 'tree' ? 0.17 : 0.08,
+        preferNearDir: currentDir,
+        minAngle: kind === 'tree' ? 0.16 : 0.072,
       });
 
     if (!spot) return;
 
-    // Stop slightly beside the planting spot so Tya kneels facing the new sprout!
-    const approachDir = spot.clone().lerp(currentDir, 0.18).normalize();
-    const standDir = isWaterDirection(approachDir, 0.02) ? spot : approachDir;
+    const approachDir = spot.clone().lerp(currentDir, 0.16).normalize();
+    const standDir = isWaterDirection(approachDir, 0.015) ? spot : approachDir;
 
     walkToDirection(standDir, () => {
       faceTowardWorldPoint(spot.clone().multiplyScalar(getTerrainRadius(spot)));
-      enterState('plant', 1.9);
+      enterState('plant', 1.45);
       setTimeout(() => {
         if (isTraveling) return;
         const planted = planetWorld.plantAtDirection(kind, spot);
         tyaModel.spawnEmote('heart', 2);
         audio?.playSfx('plant');
         onPlanted?.(planted);
-      }, 650);
+      }, 360);
     });
   }
 
@@ -341,6 +354,7 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
 
   function setTimeContext(timeId) {
     currentTimeOfDay = timeId;
+    nightFairyLight.intensity = timeId === 'malam' ? 1.15 : timeId === 'senja' ? 0.55 : 0;
     if (timeId === 'malam' && state === 'idle') {
       tyaModel.setExpression('sleepy');
     } else if (timeId !== 'malam' && state === 'sleep') {
@@ -367,35 +381,34 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
     // Walking movement along spherical surface
     if (state === 'walk' && walkTargetDir) {
       const ang = currentDir.angleTo(walkTargetDir);
-      if (ang < 0.035) {
+      if (ang < 0.045) {
         const cb = onArriveCallback;
         walkTargetDir = null;
         onArriveCallback = null;
         if (cb) cb();
         else enterState('idle', 4.0);
       } else {
-        const stepSpeed = 0.42; // angular rad/s
+        const stepSpeed = 0.78; // brisk cute chibi walk rad/s
         const t = Math.min(1, (stepSpeed * dt) / ang);
-        const candidate = currentDir.clone().lerp(walkTargetDir, t).normalize();
+        let candidate = currentDir.clone().lerp(walkTargetDir, t).normalize();
 
-        if (isWaterDirection(candidate, 0.018)) {
-          // Skirt around pond shore smoothly instead of wading into deep water
-          const tangent = new THREE.Vector3().crossVectors(currentDir, candidate).normalize();
-          const detour = currentDir.clone().applyAxisAngle(UP, 0.38 * dt).normalize();
-          if (!isWaterDirection(detour, 0.018)) {
-            forwardTangent.copy(detour).sub(currentDir);
-            currentDir.copy(detour);
-          } else {
-            walkTargetDir = null;
-            onArriveCallback?.();
-            onArriveCallback = null;
-            if (state === 'walk') enterState('idle', 3.5);
+        if (isWaterDirection(candidate, 0.014)) {
+          // Project candidate cleanly onto the dry pond shoreline ring while advancing toward target!
+          const awayFromPond = candidate
+            .clone()
+            .addScaledVector(POND_CENTER_DIR, -candidate.dot(POND_CENTER_DIR));
+          if (awayFromPond.lengthSq() > 1e-5) {
+            awayFromPond.normalize();
+            const safeAngle = POND_RADIUS_ANGLE + 0.095;
+            candidate = POND_CENTER_DIR.clone()
+              .multiplyScalar(Math.cos(safeAngle))
+              .addScaledVector(awayFromPond, Math.sin(safeAngle))
+              .normalize();
           }
-          void tangent;
-        } else {
-          forwardTangent.copy(candidate).sub(currentDir);
-          currentDir.copy(candidate);
         }
+
+        forwardTangent.copy(candidate).sub(currentDir);
+        currentDir.copy(candidate);
       }
     } else {
       // State countdown & autonomous life decisions!
@@ -527,8 +540,11 @@ export function createTyaController({ tyaModel, planetWorld, camera, audio }) {
         tyaModel.spawnEmote('zzz', 1);
       }
     } else {
-      // Cozy breathing idle
+      // Cozy breathing idle + subtle upward chin tilt toward camera so Tya's cute face greets the viewer!
       faceCamera();
+      const camDir = _tmpVec.copy(camera.position).sub(tyaModel.root.position).normalize();
+      const upDot = THREE.MathUtils.clamp(camDir.dot(currentDir), -0.3, 0.75);
+      tyaModel.headGroup.rotation.x = -upDot * 0.38;
       tyaModel.bodyPivot.position.y = breath;
       tyaModel.headGroup.rotation.z = Math.sin(elapsed * 1.3) * 0.045;
       tyaModel.handL.position.set(-0.21, 0.24 + breath, 0.08);

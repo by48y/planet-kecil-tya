@@ -32,37 +32,42 @@ const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerH
 
 function getIdealCameraDistance() {
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  return aspect < 0.75 ? 10.6 : aspect < 1.05 ? 9.4 : 8.3;
+  if (aspect < 0.56) return 15.6; // Tall mobile portrait (e.g. 375x812): shows full round planet + clouds + space!
+  if (aspect < 0.78) return 13.0; // Tablet / wide mobile portrait
+  if (aspect < 1.1) return 10.2;
+  return 8.6; // Desktop widescreen
 }
 
-camera.position.set(0, 2.7, getIdealCameraDistance());
+// Cozy 3/4 eye-level camera framing showcasing Tya's face & the pond together on load
+camera.position.set(-0.4, 1.85, getIdealCameraDistance());
 
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 0.25, 0);
+controls.target.set(0, 0.18, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.065;
 controls.enablePan = false;
-controls.minDistance = 4.9;
-controls.maxDistance = 14.5;
+controls.minDistance = 4.6;
+controls.maxDistance = 19.5;
 controls.rotateSpeed = 0.78;
 controls.zoomSpeed = 0.85;
 
-// 3. Storybook Soft Lighting (Hemisphere + Warm Directional Sun with tight shadow frustum)
-const hemiLight = new THREE.HemisphereLight(0xfff8ee, 0x829168, 1.25);
+// 3. Storybook Soft Lighting (Hemisphere + Warm Directional Sun with crisp 2048 soft shadow frustum)
+const hemiLight = new THREE.HemisphereLight(0xfff8ee, 0x829168, 1.28);
 scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.15);
-sunLight.position.set(6, 10, 7);
+sunLight.position.set(6, 9, 8);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.radius = 3;
 sunLight.shadow.camera.near = 1;
-sunLight.shadow.camera.far = 26;
-const sBound = 4.6;
+sunLight.shadow.camera.far = 24;
+const sBound = 4.2;
 sunLight.shadow.camera.left = -sBound;
 sunLight.shadow.camera.right = sBound;
 sunLight.shadow.camera.top = sBound;
 sunLight.shadow.camera.bottom = -sBound;
-sunLight.shadow.bias = -0.0008;
+sunLight.shadow.bias = -0.0005;
 scene.add(sunLight);
 
 // Soft rim fill light from back-left so night & dusk silhouettes stay colorful and lush
@@ -168,6 +173,21 @@ function loadPlanetTheme(themeId, adoptDefaults = true) {
 
   tyaBrain.recordEvent('planet', currentThemeId);
   planetWorld.buildPlanet(theme);
+
+  // Restore any user-planted flowers & trees persisted on this planet!
+  const savedCustom = tyaBrain.memory.customPlantsByPlanet?.[currentThemeId];
+  if (Array.isArray(savedCustom)) {
+    for (const entry of savedCustom) {
+      if (entry && Array.isArray(entry.dir) && entry.dir.length === 3) {
+        planetWorld.plantAtDirection(
+          entry.kind === 'tree' ? 'tree' : 'flower',
+          new THREE.Vector3(entry.dir[0], entry.dir[1], entry.dir[2]).normalize(),
+          false
+        );
+      }
+    }
+  }
+
   creatures.rebuildForTheme(theme);
   backdrop.rebuildSisterPlanets(currentThemeId);
   applyAtmosphereState(false);
@@ -189,8 +209,9 @@ function handleCareAction(action, options = {}) {
     tyaController.commandPlant('flower', {
       nearPond: Boolean(options.nearPond),
       targetDir: options.targetDir || null,
-      onPlanted: () => {
+      onPlanted: (planted) => {
         tyaBrain.recordEvent('flower', options.nearPond ? 'nearPond' : '');
+        if (planted?.dir) tyaBrain.rememberCustomPlant(currentThemeId, 'flower', planted.dir);
         syncHudStatus();
         if (!options.silentReaction) {
           tyaSpeak(
@@ -205,8 +226,9 @@ function handleCareAction(action, options = {}) {
     tyaController.commandPlant('tree', {
       nearPond: Boolean(options.nearPond),
       targetDir: options.targetDir || null,
-      onPlanted: () => {
+      onPlanted: (planted) => {
         tyaBrain.recordEvent('tree', options.nearPond ? 'nearPond' : '');
+        if (planted?.dir) tyaBrain.rememberCustomPlant(currentThemeId, 'tree', planted.dir);
         syncHudStatus();
         if (!options.silentReaction) {
           tyaSpeak(tyaBrain.getReactionLine('planted_tree'));
@@ -225,7 +247,9 @@ function handleCareAction(action, options = {}) {
     syncHudStatus();
     if (!options.silentReaction) tyaSpeak(tyaBrain.getReactionLine('fed'));
   } else if (action === 'play') {
+    tyaBrain.recordEvent('play');
     tyaController.commandPlay();
+    syncHudStatus();
     if (!options.silentReaction) tyaSpeak(tyaBrain.getReactionLine('played'));
   } else if (action === 'pet') {
     tyaBrain.recordEvent('pet');
@@ -415,27 +439,39 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   renderer.domElement.style.cursor = hoverTya || hoverSister ? 'pointer' : '';
 });
 
-// 7. Responsive Resize & WebGL Context Recovery
+// 7. Responsive Resize (adapts camera distance cleanly when switching between desktop & mobile portrait!)
+let lastIdealDist = getIdealCameraDistance();
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const nextIdeal = getIdealCameraDistance();
+  if (Math.abs(nextIdeal - lastIdealDist) > 0.4) {
+    const dirFromTarget = camera.position.clone().sub(controls.target).normalize();
+    camera.position.copy(controls.target).addScaledVector(dirFromTarget, nextIdeal);
+    lastIdealDist = nextIdeal;
+  }
 });
 
 renderer.domElement.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
 });
 
-// 8. 60fps Main Animation Loop (THREE.Timer with clamped dt <= 1/30s)
-const timer = new THREE.Timer();
-timer.connect(document);
+// 8. 60fps Main Animation Loop (visibility-safe timer with clamped dt <= 1/30s)
+let lastFrameMs = performance.now();
+let elapsed = 0;
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) lastFrameMs = performance.now();
+});
 
 function animate() {
-  timer.update();
-  const rawDt = timer.getDelta();
-  const dt = Math.min(rawDt, 1 / 30);
-  const elapsed = timer.getElapsed();
+  const nowMs = performance.now();
+  const dt = Math.min(Math.max(0.0001, (nowMs - lastFrameMs) / 1000), 1 / 30);
+  lastFrameMs = nowMs;
+  elapsed += dt;
 
   // Smooth lighting transitions
   const lRate = Math.min(1, dt * 3.0);
