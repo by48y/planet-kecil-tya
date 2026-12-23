@@ -62,12 +62,13 @@ sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.radius = 3;
 sunLight.shadow.camera.near = 1;
 sunLight.shadow.camera.far = 24;
-const sBound = 4.2;
+const sBound = 6.4;
 sunLight.shadow.camera.left = -sBound;
 sunLight.shadow.camera.right = sBound;
 sunLight.shadow.camera.top = sBound;
 sunLight.shadow.camera.bottom = -sBound;
-sunLight.shadow.bias = -0.0005;
+sunLight.shadow.bias = -0.0004;
+sunLight.shadow.normalBias = 0.038;
 scene.add(sunLight);
 
 // Soft rim fill light from back-left so night & dusk silhouettes stay colorful and lush

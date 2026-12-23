@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   createPainterlyTexture,
   createHeartSpriteTexture,
@@ -107,10 +108,12 @@ function createReferenceWavyBrownHairGeometry(headRx, headRy, headRz) {
     }
   }
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
+  const rawGeo = new THREE.BufferGeometry();
+  rawGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  rawGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  rawGeo.setIndex(indices);
+  const geo = BufferGeometryUtils.mergeVertices(rawGeo, 1e-4);
+  rawGeo.dispose();
   geo.computeVertexNormals();
   return geo;
 }
@@ -168,10 +171,12 @@ function createReferencePlushBangsGeometry(headRx, headRy, headRz) {
     }
   }
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
+  const rawGeo = new THREE.BufferGeometry();
+  rawGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  rawGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  rawGeo.setIndex(indices);
+  const geo = BufferGeometryUtils.mergeVertices(rawGeo, 1e-4);
+  rawGeo.dispose();
   geo.computeVertexNormals();
   return geo;
 }
@@ -288,10 +293,12 @@ function createReferencePonchoGeometry() {
     }
   }
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
+  const rawGeo = new THREE.BufferGeometry();
+  rawGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  rawGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  rawGeo.setIndex(indices);
+  const geo = BufferGeometryUtils.mergeVertices(rawGeo, 1e-4);
+  rawGeo.dispose();
   geo.computeVertexNormals();
   return geo;
 }
