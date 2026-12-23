@@ -1,0 +1,19 @@
+{
+  "name": "planet-kecil-tya",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Planet Kecil Tya — Dunia mini 3D interaktif dengan sahabat AI imut bernama Tya",
+  "scripts": {
+    "dev": "vite --port 5174",
+    "build": "vite build",
+    "preview": "vite preview --port 4174"
+  },
+  "dependencies": {
+    "gsap": "^3.12.5",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}
